@@ -1500,6 +1500,9 @@ auto Renderer::begin_frame() -> void {
   if (duration.has_value()) {
     RendererImpl::instance().deltatime = duration.value().count();
   }
+  else {
+    RendererImpl::instance().deltatime = 0;
+  }
 
   RendererImpl::instance().deltatime_timer.start();
   RendererImpl::instance()
@@ -2249,8 +2252,12 @@ auto Renderer::add_light(PointLight light) -> void {
       .point_lights.push_back(light);
 }
 
-auto Renderer::deltatime() -> std::optional<double> {
+auto Renderer::deltatime() -> double {
   return RendererImpl::instance().deltatime;
+}
+
+constexpr auto fixed_update_alpha() const -> float {
+  return static_cast<float>(m_accumulated_time / m_fixed_update_deltatime);
 }
 
 } // namespace bubble

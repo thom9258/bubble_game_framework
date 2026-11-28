@@ -33,6 +33,15 @@ int main(int argc, char **argv) {
     return 1;
   }
 
+
+  auto program_path = bubble::Context::program_path();
+  if (program_path.has_value()) {
+    std::println("Program path: {}", program_path.value().string());
+  }
+  else {
+    std::println("Program path: <INVALID>");
+  }
+
   auto duration = init_timer.stop();
   if (duration.has_value()) {
     std::println("Initialized '{}' {}x{} in {}s", config.name, config.width,

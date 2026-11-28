@@ -44,7 +44,7 @@ message(STATUS "Fetching stb")
 FetchContent_Declare(stb
   GIT_REPOSITORY https://github.com/nothings/stb.git
   GIT_TAG        033efa1bcb750136ac98e997d53833b758e0089b
-  GIT_SHALLOW    TRUE)
+  )  # no GIT_SHALLOW: shallow clones can't check out a pinned commit hash
 
 FetchContent_MakeAvailable(glm cgltf stb imgui_external)
 

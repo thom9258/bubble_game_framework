@@ -58,7 +58,9 @@ public:
                             TextureRef texture,
                             std::span<const glm::mat4> bone_matrices) -> void;
 
-  static auto deltatime() -> std::optional<double>;
+  static auto deltatime() -> double;
+
+  static auto fixed_update_alpha() -> double;
 
 private:
   Renderer() = delete;

@@ -1,18 +1,12 @@
 #include "context.hpp"
 
 #include <SDL.h>
+#include <SDL2/SDL_filesystem.h>
 #include <SDL_error.h>
 #include <print>
 #include <ranges>
 #include <utility>
 #include <vulkan/vulkan_enums.hpp>
-
-#if defined(_MSC_VER)
-#include <direct.h>
-#define getcwd _getcwd
-#elif defined(__GNUC__)
-#include <unistd.h>
-#endif
 
 namespace bubble {
 
@@ -43,12 +37,15 @@ auto stringify(LogType type) {
 }
 
 auto Context::program_path() -> std::optional<std::filesystem::path> {
-  std::array<char, FILENAME_MAX> buffer;
-  if (getcwd(buffer.data(), static_cast<int>(buffer.size())) != nullptr) {
-    return std::filesystem::path(buffer.data());
+
+  auto *cpath = SDL_GetBasePath();
+  if (cpath == nullptr) {
+    return std::nullopt;
   }
 
-  return std::nullopt;
+  const auto path = std::filesystem::path(cpath);
+  SDL_free(cpath);
+  return path;
 }
 
 auto default_log_callback(LogType type, std::string_view msg) -> void {

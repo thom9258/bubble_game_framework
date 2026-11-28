@@ -89,7 +89,7 @@ public:
   static auto instance() -> RendererImpl &;
 
   Timer deltatime_timer;
-  std::optional<double> deltatime;
+  double deltatime{0};
   Color clearcolor{255, 0, 0, 255};
   Camera camera{glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, 1.0f)};
   bool swapchain_dirty{false};
