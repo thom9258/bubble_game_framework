@@ -7,7 +7,6 @@
 #include <expected>
 #include <string>
 #include <vector>
-#include <unordered_map>
 
 namespace bubble {
 
@@ -23,31 +22,11 @@ struct GltfMaterial {
   std::optional<std::size_t> diffuse;
 };
 
-class GltfMetaData {
-public:
-  auto set_int(std::string_view name, std::int32_t value) -> bool;
-  auto set_string(std::string_view name, const std::string &value) -> bool;
-  auto set_float(std::string_view name, float value) -> bool;
-  auto set_bool(std::string_view name, bool value) -> bool;
-
-  auto get_int(std::string_view name) -> std::optional<std::int32_t>;
-  auto get_string(std::string_view name) -> std::optional<std::string>;
-  auto get_float(std::string_view name) -> std::optional<float>;
-  auto get_bool(std::string_view name) -> std::optional<bool>;
-
-private:
-  std::unordered_map<std::string, std::int32_t> _ints;
-  std::unordered_map<std::string, std::string> _strings;
-  std::unordered_map<std::string, float> _floats;
-  std::unordered_map<std::string, bool> _bools;
-};
-
 struct GltfModel {
   std::string name;
   glm::mat4 transform;
   std::vector<std::size_t> meshes;
   std::vector<GltfModel> children;
-  GltfMetaData metadata;
 };
 
 struct GltfAnimation {
