@@ -23,6 +23,7 @@
 #include <format>
 #include <map>
 #include <unordered_set>
+#include <variant>
 
 namespace bubble {
 
@@ -364,9 +365,9 @@ auto convert_primitive(const cgltf_primitive &prim, const cgltf_data &data)
 // ---------------------------------------------------------------------------
 struct CgltfContext {
   const cgltf_data *data;
-  // glTF mesh index -> indices into GltfScene::meshes (one per kept primitive)
   std::vector<std::vector<std::size_t>> mesh_map;
-  std::vector<std::string> node_names; // unique, indexed like data->nodes
+  std::vector<std::size_t> light_map;
+  std::vector<std::string> unique_node_names;
 };
 
 auto node_index(const cgltf_data &data, const cgltf_node &node) -> std::size_t {
@@ -393,7 +394,7 @@ auto convert_node(const cgltf_node &node, const CgltfContext &ctx)
   GltfModel model;
   model.extras = extras_string(node.extras);
   const auto node_idx = static_cast<std::size_t>(&node - ctx.data->nodes);
-  model.name = ctx.node_names[node_idx];
+  model.name = ctx.unique_node_names[node_idx];
 
   float local[16];
   cgltf_node_transform_local(&node, local); // column-major, same as glm
@@ -416,7 +417,7 @@ auto build_skeleton(const cgltf_node &node, const CgltfContext &ctx)
     -> animation::Skeleton {
   float local[16];
   cgltf_node_transform_local(&node, local);
-  animation::Skeleton s(ctx.node_names[node_index(*ctx.data, node)],
+  animation::Skeleton s(ctx.unique_node_names[node_index(*ctx.data, node)],
                         glm::make_mat4(local));
   for (cgltf_size i = 0; i < node.children_count; ++i) {
     s.add_child(build_skeleton(*node.children[i], ctx));
@@ -434,8 +435,8 @@ auto build_bone_infos(const cgltf_skin &skin, const CgltfContext &ctx)
       cgltf_accessor_read_float(skin.inverse_bind_matrices, i,
                                 glm::value_ptr(ibm), 16);
     }
-    infos.insert_bone(ctx.node_names[node_index(*ctx.data, *skin.joints[i])],
-                      ibm);
+    infos.insert_bone(
+        ctx.unique_node_names[node_index(*ctx.data, *skin.joints[i])], ibm);
   }
   return infos;
 }
@@ -491,7 +492,7 @@ auto load_animation(const cgltf_animation &anim, std::size_t index,
     if (!ch.target_node || !ch.sampler)
       continue;
     const auto ni = node_index(*ctx.data, *ch.target_node);
-    const auto &name = ctx.node_names[ni];
+    const auto &name = ctx.unique_node_names[ni];
     auto &bone =
         bones.try_emplace(ni, name, bone_infos.find_bone_id(name).value_or(-1))
             .first->second;
@@ -625,6 +626,10 @@ auto load_gltf_scene(std::filesystem::path path)
                                            mat.name, b.error()));
       }
       mat.diffuse = *b;
+      mat.alpha_mode = to_alpha_mode(m.alpha_mode);
+      mat.alpha_cutoff = m.alpha_cutoff;
+      mat.is_double_sided = m.double_sided != 0;
+      mat.is_unlit = m.unlit != 0;
       mat.extras = extras_string(m.extras);
     }
     scene.materials.push_back(std::move(mat));
@@ -632,21 +637,33 @@ auto load_gltf_scene(std::filesystem::path path)
 
   // --- Meshes: every glTF primitive once; nodes reference them by index ---
   auto ctx = CgltfContext{data.get(), {}, {}};
-  ctx.node_names = unique_node_names(*data); // new
+  ctx.unique_node_names = unique_node_names(*data); // new
 
   ctx.mesh_map.resize(data->meshes_count);
   for (cgltf_size mi = 0; mi < data->meshes_count; ++mi) {
     const auto &gm = data->meshes[mi];
     for (cgltf_size pi = 0; pi < gm.primitives_count; ++pi) {
       auto mesh = convert_primitive(gm.primitives[pi], *data);
-      if (!mesh) {
+      if (!mesh.has_value()) {
         return std::unexpected(std::format("{}: mesh {} primitive {}: {}",
                                            path_str, mi, pi, mesh.error()));
-      }
-      if (*mesh) {
+      } else {
+        mesh.value()->extras = extras_string(gm.extras);
         scene.meshes.push_back(std::move(**mesh));
         ctx.mesh_map[mi].push_back(scene.meshes.size() - 1);
       }
+    }
+  }
+
+  // --- Lights (KHR_lights_punctual): local space, nodes reference by index --
+  ctx.light_map.resize(data->lights_count);
+  for (cgltf_size li = 0; li < data->lights_count; ++li) {
+    if (auto light = convert_light(data->lights[li], li)) {
+      scene.lights.push_back(std::move(*light));
+      ctx.light_map[li] = scene.lights.size() - 1;
+    } else {
+      LOG_WARN("{}: light {} is a spot light, which is not supported; skipped",
+               path_str, li);
     }
   }
 
@@ -715,7 +732,7 @@ struct UploadedMesh {
 };
 
 // `uploaded` is indexed like GltfScene::meshes.
-auto convert_node(const GltfModel &model,
+auto convert_node(const CgltfContext &ctx, const GltfModel &model,
                   const std::vector<UploadedMesh> &uploaded) -> ModelTreeNode {
   ModelTreeNode node;
   node.name = model.name;
@@ -728,6 +745,14 @@ auto convert_node(const GltfModel &model,
     else
       node.meshes.push_back({*u.mesh, u.texture});
   }
+
+  if (node.light) {
+    const auto light_idx =
+        static_cast<std::size_t>(node.light - ctx.data->lights);
+    model.light = ctx.light_map[light_idx]; // stays nullopt for skipped lights
+  }
+
+  model.extras = extras_string(node.extras);
 
   node.children.reserve(model.children.size());
   for (const auto &child : model.children) {
@@ -944,6 +969,41 @@ auto draw_model(const Model &model, glm::mat4 transform,
                 const Animator &animator) -> void {
   for (const auto &root : model.tree.roots)
     draw_node(root, transform, transform, animator.bone_matrices());
+}
+
+namespace {
+auto draw_node_lights(const GltfScene &scene, const GltfModel &node,
+                      glm::mat4 parent) -> void {
+  const glm::mat4 world = parent * node.transform;
+
+  if (node.light) {
+    std::visit(
+        [&](auto light) {
+          using T = decltype(light);
+          if constexpr (requires { light.position; }) {
+            light.position = glm::vec3(world * glm::vec4(light.position, 1.0f));
+          }
+
+          if constexpr (requires { light.direction; }) {
+            light.direction =
+                glm::normalize(glm::mat3(world) * light.direction);
+          }
+
+          Renderer::draw_light(light);
+        },
+        scene.lights[*node.light].light);
+  }
+
+  for (const auto &child : node.children) {
+    draw_node_lights(scene, child, world);
+  }
+}
+} // namespace
+
+auto draw_model_lights(const Model &model, glm::mat4 transform) -> void {
+  for (const auto &root : model.scene.roots) {
+    draw_node_lights(model.scene, root, transform);
+  }
 }
 
 auto unload_model(Model &model) -> void {

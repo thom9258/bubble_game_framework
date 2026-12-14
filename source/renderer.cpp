@@ -71,7 +71,7 @@ auto to_uniform(SpotLight l) -> SpotLightUniform {
   return u;
 }
 
-}
+} // namespace
 
 static std::unique_ptr<RendererImpl> g_instance{nullptr};
 
@@ -1845,8 +1845,8 @@ auto RendererImpl::end_frame() -> void {
         }
 
         auto &spot_lights = RendererImpl::instance()
-                                 .frames[RendererImpl::instance().flightframe]
-                                 .spot_lights;
+                                .frames[RendererImpl::instance().flightframe]
+                                .spot_lights;
 
         const auto spot_lights_size =
             std::min(spot_lights.size(), max_spot_lights);
@@ -2274,19 +2274,19 @@ auto Renderer::draw_animated(glm::mat4 location, AnimatedMeshRef mesh,
                                       std::ranges::to<std::vector>());
 }
 
-auto Renderer::add_light(HemisphereLight light) -> void {
+auto Renderer::draw_light(HemisphereLight light) -> void {
   RendererImpl::instance()
       .frames[RendererImpl::instance().flightframe]
       .hemisphere_lights.push_back(light);
 }
 
-auto Renderer::add_light(DirectionalLight light) -> void {
+auto Renderer::draw_light(DirectionalLight light) -> void {
   RendererImpl::instance()
       .frames[RendererImpl::instance().flightframe]
       .directional_lights.push_back(light);
 }
 
-auto Renderer::add_light(PointLight light) -> void {
+auto Renderer::draw_light(PointLight light) -> void {
   RendererImpl::instance()
       .frames[RendererImpl::instance().flightframe]
       .point_lights.push_back(light);
