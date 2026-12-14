@@ -137,8 +137,8 @@ int main(int argc, char **argv) {
     }
 
     bubble::Renderer::set_camera(camera);
-    bubble::Renderer::add_light(directional_light);
-    bubble::Renderer::add_light(hemisphere_light);
+    bubble::Renderer::draw_light(directional_light);
+    bubble::Renderer::draw_light(hemisphere_light);
 
     bubble::Renderer::draw_flatcolor(
         glm::translate(glm::mat4(1.0f), glm::vec3(0.0f)),

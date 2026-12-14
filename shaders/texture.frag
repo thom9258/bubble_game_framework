@@ -25,6 +25,10 @@ void main() {
         light += point_light(info.point_lights[i], normal, in_world_position);
     }
 
+    for (int i = 0; i < SPOT_LIGHT_COUNT; i++) {
+        light += spot_light(info.spot_lights[i], normal, in_world_position);
+    }
+
     light = min(light, vec3(2.0));
     const vec4 albedo = texture(diffuse, in_texcoord);
     out_color = vec4(albedo.rgb * light, albedo.a);

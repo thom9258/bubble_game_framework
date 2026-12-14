@@ -26,6 +26,58 @@
 
 namespace bubble {
 
+namespace {
+auto extras_string(const cgltf_extras &extras) -> std::string {
+  return extras.data != nullptr ? std::string(extras.data) : std::string{};
+}
+
+auto to_color(const cgltf_float (&c)[3]) -> bubble::Color {
+  const auto to_u8 = [](cgltf_float v) {
+    return static_cast<std::uint8_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f);
+  };
+  return bubble::Color{to_u8(c[0]), to_u8(c[1]), to_u8(c[2]), 255};
+}
+
+auto to_alpha_mode(cgltf_alpha_mode mode) -> bubble::GltfAlphaMode {
+  switch (mode) {
+  case cgltf_alpha_mode_mask:
+    return bubble::GltfAlphaMode::Mask;
+  case cgltf_alpha_mode_blend:
+    return bubble::GltfAlphaMode::Blend;
+  default:
+    return bubble::GltfAlphaMode::Opaque;
+  }
+}
+
+// Local space: KHR lights sit at the node origin and shine down local -Z.
+auto convert_light(const cgltf_light &l, cgltf_size index)
+    -> std::optional<bubble::GltfLight> {
+  auto out = bubble::GltfLight{};
+  out.name = (l.name && *l.name) ? l.name : std::format("light_{}", index);
+  out.range = l.range; // 0 = infinite
+  out.extras = extras_string(l.extras);
+
+  switch (l.type) {
+  case cgltf_light_type_directional:
+    out.light = bubble::DirectionalLight{glm::vec3(0.0f, 0.0f, -1.0f),
+                                         to_color(l.color), l.intensity};
+    return out;
+  case cgltf_light_type_point:
+    out.light =
+        bubble::PointLight{glm::vec3(0.0f), to_color(l.color), l.intensity};
+    return out;
+  case cgltf_light_type_spot:
+    out.light = bubble::SpotLight{
+        glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, -1.0f), to_color(l.color),
+        l.intensity,     l.spot_inner_cone_angle,      l.spot_outer_cone_angle};
+    return out;
+  default: // spot (and invalid): no bubble equivalent yet
+    return std::nullopt;
+  }
+}
+
+} // namespace
+
 struct CgltfDeleter {
   void operator()(cgltf_data *d) const noexcept { cgltf_free(d); }
 };
@@ -892,7 +944,7 @@ auto draw_model(const Model &model, glm::mat4 transform,
 }
 
 auto unload_model(Model &model) -> void {
-  //TODO: This is a very bad fix for deleting stuff that is still in use.
+  // TODO: This is a very bad fix for deleting stuff that is still in use.
   ContextImpl::device().waitIdle();
   destroy_model_tree(model.tree);
   model = {};

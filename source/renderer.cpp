@@ -26,6 +26,8 @@
 
 namespace bubble {
 
+namespace {
+
 auto to_uniform(HemisphereLight l) -> HemisphereLightUniform {
   auto u = HemisphereLightUniform{};
   u.color[0] = l.color.r / 255.0f;
@@ -56,6 +58,19 @@ auto to_uniform(PointLight l) -> PointLightUniform {
   u.color[2] = l.color.b / 255.0f;
   u.intensity = l.intensity;
   return u;
+}
+
+auto to_uniform(SpotLight l) -> SpotLightUniform {
+  auto u = SpotLightUniform{};
+  u.position = l.position;
+  u.direction = glm::normalize(l.direction);
+  u.color = glm::vec3(l.color.r, l.color.g, l.color.b) / 255.0f;
+  u.intensity = l.intensity;
+  u.cos_inner = std::cos(l.inner_angle);
+  u.cos_outer = std::cos(l.outer_angle);
+  return u;
+}
+
 }
 
 static std::unique_ptr<RendererImpl> g_instance{nullptr};
@@ -1824,9 +1839,19 @@ auto RendererImpl::end_frame() -> void {
                                  .point_lights;
 
         const auto point_lights_size =
-            std::min(point_lights.size(), std::size_t{4});
+            std::min(point_lights.size(), max_point_lights);
         for (std::size_t i = 0; i < point_lights_size; i++) {
           uniform.point_lights[i] = to_uniform(point_lights[i]);
+        }
+
+        auto &spot_lights = RendererImpl::instance()
+                                 .frames[RendererImpl::instance().flightframe]
+                                 .spot_lights;
+
+        const auto spot_lights_size =
+            std::min(spot_lights.size(), max_spot_lights);
+        for (std::size_t i = 0; i < spot_lights_size; i++) {
+          uniform.spot_lights[i] = to_uniform(spot_lights[i]);
         }
 
         auto allocation =

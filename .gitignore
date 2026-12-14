@@ -4,3 +4,7 @@ CMakeUserPresets.json
 compile_commands.json
 build/
 */imgui.ini
+
+# local notes and reviews, not pushed
+notes/
+reviews/

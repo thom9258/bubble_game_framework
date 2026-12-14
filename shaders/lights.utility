@@ -19,6 +19,16 @@ struct PointLight
     float intensity;
 };
 
+struct SpotLight
+{
+    vec3 position;
+    float intensity;
+    vec3 direction;
+    float cos_inner;
+    vec3 color;
+    float cos_outer;
+};
+
 vec3 hemisphere_light(HemisphereLight light, vec3 normal)
 {
     // Blend from ground to sky based on how much the normal points up
@@ -39,4 +49,16 @@ vec3 point_light(PointLight light, vec3 normal, vec3 world_position)
     float ndl      = max(dot(normal, to_light * inversesqrt(dist2)), 0.0);
     // intensity controls both brightness and reach; intensity = 0 turns the slot off
     return light.color * light.intensity * ndl / (1.0 + dist2);
+}
+
+vec3 spot_light(SpotLight light, vec3 normal, vec3 world_position)
+{
+    vec3  to_light = light.position - world_position;
+    float dist2    = dot(to_light, to_light);
+    vec3  l        = to_light * inversesqrt(dist2);
+    float ndl      = max(dot(normal, l), 0.0);
+    // 1 inside the inner cone, 0 outside the outer cone, smooth in between
+    float cone     = smoothstep(light.cos_outer, light.cos_inner,
+                                dot(-l, normalize(light.direction)));
+    return light.color * light.intensity * ndl * cone / (1.0 + dist2);
 }

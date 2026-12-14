@@ -1,6 +1,7 @@
 #include "lights.utility"
 
 #define POINT_LIGHT_COUNT 4
+#define SPOT_LIGHT_COUNT 4
 
 struct Info
 {
@@ -10,4 +11,5 @@ struct Info
     HemisphereLight hemisphere_light;
     DirectionalLight directional_light;
     PointLight point_lights[POINT_LIGHT_COUNT];
+    SpotLight spot_lights[SPOT_LIGHT_COUNT];
 };

@@ -6,27 +6,45 @@
 
 #include <expected>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace bubble {
+
+enum class GltfAlphaMode { Opaque, Mask, Blend };
 
 struct GltfMesh {
   std::vector<Vertex> vertices;
   std::vector<BoneVertex> bone_vertices;
   std::vector<Index> indices;
   std::optional<std::size_t> material;
+  std::string extras;
 };
 
 struct GltfMaterial {
   std::string name;
   std::optional<std::size_t> diffuse;
+  GltfAlphaMode alpha_mode{GltfAlphaMode::Opaque};
+  float alpha_cutoff{0.5f};
+  bool is_double_sided{false};
+  bool is_unlit{false};
+  std::string extras;
+};
+
+struct GltfLight {
+  std::string name;
+  std::variant<DirectionalLight, PointLight, SpotLight> light;
+  float range{0.0f};
+  std::string extras;
 };
 
 struct GltfModel {
   std::string name;
   glm::mat4 transform;
   std::vector<std::size_t> meshes;
+  std::optional<std::size_t> light;
   std::vector<GltfModel> children;
+  std::string extras;
 };
 
 struct GltfAnimation {
@@ -40,6 +58,8 @@ struct GltfScene {
   std::vector<GltfMaterial> materials;
   std::vector<Bitmap> bitmaps;
   std::vector<GltfAnimation> animations;
+  std::vector<GltfLight> lights;
+  std::string extras;
 };
 
 struct ModelTreeSkinnedMesh {

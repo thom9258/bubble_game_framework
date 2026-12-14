@@ -13,7 +13,11 @@
 
 namespace bubble {
 
+//TODO: make one unified defs.hpp where these are actual defines that can be specified at compile time
 inline constexpr const auto frames_in_flight = std::uint32_t{2};
+inline constexpr const auto max_point_lights = std::size_t{4};
+inline constexpr const auto max_spot_lights = std::size_t{4};
+inline constexpr const auto max_animation_bones = std::size_t{100};
 
 struct DrawFlatColor {
   glm::mat4 location;
@@ -59,6 +63,17 @@ struct PointLightUniform {
   float intensity;
 };
 
+struct SpotLightUniform {
+  alignas(sizeof(glm::vec4)) glm::vec3 position;
+  float intensity;
+  alignas(sizeof(glm::vec4)) glm::vec3 direction;
+  float cos_inner;
+  alignas(sizeof(glm::vec4)) glm::vec3 color;
+  float cos_outer;
+};
+
+static_assert(sizeof(SpotLightUniform) == 48);
+
 struct TextureUniform {
   glm::mat4 model;
   glm::mat4 view;
@@ -66,10 +81,9 @@ struct TextureUniform {
 
   HemisphereLightUniform hemisphere_light;
   DirectionalLightUniform directional_light;
-  PointLightUniform point_lights[4];
+  PointLightUniform point_lights[max_point_lights];
+  SpotLightUniform spot_lights[max_spot_lights];
 };
-
-inline constexpr const auto max_animation_bones = std::size_t{100};
 
 struct AnimatedUniform {
   glm::mat4 model;
@@ -175,6 +189,7 @@ public:
     std::vector<HemisphereLight> hemisphere_lights;
     std::vector<DirectionalLight> directional_lights;
     std::vector<PointLight> point_lights;
+    std::vector<SpotLight> spot_lights;
   };
 
   std::vector<Frame> frames;

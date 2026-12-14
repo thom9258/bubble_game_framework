@@ -26,17 +26,29 @@ struct PointLight {
   float intensity;
 };
 
+struct SpotLight {
+  glm::vec3 position;
+  glm::vec3 direction;
+  Color color;
+  float intensity;
+  float inner_angle;
+  float outer_angle;
+};
+
+
 class Renderer {
 public:
   static auto set_clearcolor(Color color) -> void;
 
-  static auto add_light(HemisphereLight light) -> void;
-
-  static auto add_light(DirectionalLight light) -> void;
-
-  static auto add_light(PointLight light) -> void;
-
   static auto set_camera(Camera camera) -> void;
+
+  static auto draw_light(HemisphereLight light) -> void;
+
+  static auto draw_light(DirectionalLight light) -> void;
+
+  static auto draw_light(PointLight light) -> void;
+
+  static auto draw_light(SpotLight light) -> void;
 
   static auto draw_flatcolor(glm::mat4 location, MeshRef mesh, Color color)
       -> void;
