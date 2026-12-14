@@ -365,6 +365,16 @@ auto initialize_queuefamily_index() -> bool {
   return true;
 }
 
+namespace {
+auto has_device_extension(vk::PhysicalDevice device, std::string_view name)
+    -> bool {
+  const auto available = device.enumerateDeviceExtensionProperties();
+  return std::ranges::any_of(available, [&](const vk::ExtensionProperties &p) {
+    return std::string_view(p.extensionName.data()) == name;
+  });
+}
+} // namespace
+
 auto initialize_device() -> bool {
   std::array<float, 1> constexpr queue_priorities{1.0f};
   auto deviceQueueCreateInfo =
@@ -374,8 +384,14 @@ auto initialize_device() -> bool {
           .setQueuePriorities(queue_priorities)
           .setQueueCount(1);
 
-  const auto device_extensions = std::array{
-      VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME};
+  auto device_extensions = std::vector{VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+
+  ContextImpl::instance().supports_ext_memory_budget = has_device_extension(
+      ContextImpl::physical_device(), VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+
+  if (ContextImpl::instance().supports_ext_memory_budget) {
+    device_extensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+  }
 
   const auto features = vk::PhysicalDeviceFeatures{}
                             .setFillModeNonSolid(true)
@@ -500,6 +516,10 @@ auto ContextImpl::physical_device() -> vk::PhysicalDevice {
 }
 
 auto Context::memory_usage() -> std::vector<GPUMemoryUsage> {
+
+  if (!ContextImpl::instance().supports_ext_memory_budget) {
+    return {};
+  }
 
   auto budget_properties = vk::PhysicalDeviceMemoryBudgetPropertiesEXT{};
   auto properties = vk::PhysicalDeviceMemoryProperties2KHR{};

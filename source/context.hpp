@@ -106,6 +106,9 @@ public:
       -> std::uint32_t;
 
   LogCallback logcallback{default_log_callback};
+
+  bool supports_ext_memory_budget{false};
+
   std::unique_ptr<GlobalContext> globalcontext;
   SDLWindowPtr window{nullptr};
   std::vector<SDL_Event> events{};
