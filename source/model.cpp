@@ -391,6 +391,7 @@ auto unique_node_names(const cgltf_data &data) -> std::vector<std::string> {
 auto convert_node(const cgltf_node &node, const CgltfContext &ctx)
     -> GltfModel {
   GltfModel model;
+  model.extras = extras_string(node.extras);
   const auto node_idx = static_cast<std::size_t>(&node - ctx.data->nodes);
   model.name = ctx.node_names[node_idx];
 
@@ -584,6 +585,7 @@ auto load_gltf_scene(std::filesystem::path path)
   }
 
   auto scene = GltfScene{};
+  scene.extras = extras_string(data->extras);
 
   // --- Bitmaps: each glTF image decoded at most once, on first use --------
   std::vector<std::optional<std::size_t>> image_to_bitmap(data->images_count);
@@ -623,6 +625,7 @@ auto load_gltf_scene(std::filesystem::path path)
                                            mat.name, b.error()));
       }
       mat.diffuse = *b;
+      mat.extras = extras_string(m.extras);
     }
     scene.materials.push_back(std::move(mat));
   }
