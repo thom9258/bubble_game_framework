@@ -9,6 +9,11 @@
 
 namespace bubble {
 
+struct GeneratedMeshData {
+  std::vector<Vertex> vertices;
+  std::vector<Index> indices;
+};
+
 struct MeshSource {
   GPUBuffer vertices;
   GPUBuffer indices;
@@ -31,6 +36,11 @@ public:
   static auto instance() -> ResourcesImpl &;
 
   [[nodiscard]]
+  static auto initialize(const InitializeConfig &config) -> bool;
+
+  static auto destroy() -> void;
+
+  [[nodiscard]]
   auto get(MeshRef ref) -> MeshSource *;
 
   [[nodiscard]]
@@ -42,6 +52,7 @@ public:
   GenerationalArray<MeshSource, 100> mesh_sources;
   GenerationalArray<AnimatedMeshSource, 100> animated_mesh_sources;
   GenerationalArray<TextureSource, 100> texture_sources;
+
   std::optional<MeshRef> default_mesh;
   std::optional<TextureRef> default_texture;
 

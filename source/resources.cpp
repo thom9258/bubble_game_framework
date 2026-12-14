@@ -1,66 +1,150 @@
 #include "resources.hpp"
 
 #include <bubble/bubble.hpp>
-#include <expected>
-#include <filesystem>
 
 #include "bubble/renderer.hpp"
 #include "bubble/resources.hpp"
 #include "context.hpp"
 #include "direct_buffer.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <expected>
+#include <filesystem>
 #include <memory>
+#include <numbers>
 #include <span>
+#include <vector>
 
 namespace bubble {
+
+namespace {
+
+auto box_mesh_data(float width, float height, float depth)
+    -> GeneratedMeshData {
+  const auto x = width * 0.5f;
+  const auto y = height * 0.5f;
+  const auto z = depth * 0.5f;
+
+  auto data = GeneratedMeshData{};
+
+  data.vertices = {
+      // front (+z)
+      Vertex{{-x, -y, z}, {0.0f, 0.0f, 1.0f}, {0.0f, 1.0f}},
+      Vertex{{x, -y, z}, {0.0f, 0.0f, 1.0f}, {1.0f, 1.0f}},
+      Vertex{{x, y, z}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f}},
+      Vertex{{-x, y, z}, {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f}},
+
+      // back (-z)
+      Vertex{{x, -y, -z}, {0.0f, 0.0f, -1.0f}, {0.0f, 1.0f}},
+      Vertex{{-x, -y, -z}, {0.0f, 0.0f, -1.0f}, {1.0f, 1.0f}},
+      Vertex{{-x, y, -z}, {0.0f, 0.0f, -1.0f}, {1.0f, 0.0f}},
+      Vertex{{x, y, -z}, {0.0f, 0.0f, -1.0f}, {0.0f, 0.0f}},
+
+      // left (-x)
+      Vertex{{-x, -y, -z}, {-1.0f, 0.0f, 0.0f}, {0.0f, 1.0f}},
+      Vertex{{-x, -y, z}, {-1.0f, 0.0f, 0.0f}, {1.0f, 1.0f}},
+      Vertex{{-x, y, z}, {-1.0f, 0.0f, 0.0f}, {1.0f, 0.0f}},
+      Vertex{{-x, y, -z}, {-1.0f, 0.0f, 0.0f}, {0.0f, 0.0f}},
+
+      // right (+x)
+      Vertex{{x, -y, z}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f}},
+      Vertex{{x, -y, -z}, {1.0f, 0.0f, 0.0f}, {1.0f, 1.0f}},
+      Vertex{{x, y, -z}, {1.0f, 0.0f, 0.0f}, {1.0f, 0.0f}},
+      Vertex{{x, y, z}, {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f}},
+
+      // top (+y)
+      Vertex{{-x, y, z}, {0.0f, 1.0f, 0.0f}, {0.0f, 1.0f}},
+      Vertex{{x, y, z}, {0.0f, 1.0f, 0.0f}, {1.0f, 1.0f}},
+      Vertex{{x, y, -z}, {0.0f, 1.0f, 0.0f}, {1.0f, 0.0f}},
+      Vertex{{-x, y, -z}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f}},
+
+      // bottom (-y)
+      Vertex{{-x, -y, -z}, {0.0f, -1.0f, 0.0f}, {0.0f, 1.0f}},
+      Vertex{{x, -y, -z}, {0.0f, -1.0f, 0.0f}, {1.0f, 1.0f}},
+      Vertex{{x, -y, z}, {0.0f, -1.0f, 0.0f}, {1.0f, 0.0f}},
+      Vertex{{-x, -y, z}, {0.0f, -1.0f, 0.0f}, {0.0f, 0.0f}},
+  };
+
+  data.indices = {0,  1,  2,  2,  3,  0,  4,  5,  6,  6,  7,  4,
+                  8,  9,  10, 10, 11, 8,  12, 13, 14, 14, 15, 12,
+                  16, 17, 18, 18, 19, 16, 20, 21, 22, 22, 23, 20};
+
+  return data;
+}
+
+// Y-up capsule centered on the origin. `height` is the total height
+// including the caps. height == 2 * radius gives a sphere.
+auto capsule_mesh_data(float radius, float height,
+                       std::uint32_t segments = 24,        // around the Y axis
+                       std::uint32_t hemisphere_rings = 8) // per cap
+    -> GeneratedMeshData {
+  const auto pi = std::numbers::pi_v<float>;
+  const auto half_cylinder = std::max(0.0f, height * 0.5f - radius);
+  const auto half_total = half_cylinder + radius;
+
+  // Top cap: rings 0..hemisphere_rings (pole -> equator).
+  // Bottom cap: rings hemisphere_rings+1..2*hemisphere_rings+1 (equator ->
+  // pole). The two equator rings sit at +half_cylinder and -half_cylinder, so
+  // the quads between them form the cylinder body automatically.
+  const auto ring_count = hemisphere_rings * 2 + 2;
+  const auto columns =
+      segments + 1; // +1 duplicates the seam so UVs wrap cleanly
+
+  auto data = GeneratedMeshData{};
+  data.vertices.reserve(ring_count * columns);
+
+  for (std::uint32_t ring = 0; ring < ring_count; ++ring) {
+    const bool top = ring <= hemisphere_rings;
+    const auto step = top ? ring : ring - 1;
+    const auto phi =
+        static_cast<float>(step) / hemisphere_rings * pi * 0.5f; // 0..pi
+    const auto y_offset = top ? half_cylinder : -half_cylinder;
+
+    const auto ring_radius = std::sin(phi);
+    const auto ny = std::cos(phi);
+
+    for (std::uint32_t seg = 0; seg < columns; ++seg) {
+      const auto u = static_cast<float>(seg) / segments;
+      const auto theta = u * 2.0f * pi;
+
+      const auto nx = ring_radius * std::cos(theta);
+      const auto nz = ring_radius * std::sin(theta);
+
+      const auto px = nx * radius;
+      const auto py = ny * radius + y_offset;
+      const auto pz = nz * radius;
+
+      const auto v =
+          (half_total - py) / (2.0f * half_total); // 0 at top, 1 at bottom
+
+      data.vertices.push_back(
+          bubble::Vertex{{px, py, pz}, {nx, ny, nz}, {u, v}});
+    }
+  }
+
+  data.indices.reserve((ring_count - 1) * segments * 6);
+  for (std::uint32_t ring = 0; ring + 1 < ring_count; ++ring) {
+    for (std::uint32_t seg = 0; seg < segments; ++seg) {
+      const auto a = ring * columns + seg;       // this ring
+      const auto b = (ring + 1) * columns + seg; // ring below
+      const auto c = b + 1;
+      const auto d = a + 1;
+
+      data.indices.insert(data.indices.end(), {a, c, b});
+      data.indices.insert(data.indices.end(), {a, d, c});
+    }
+  }
+
+  return data;
+}
+
+} // namespace
 
 static std::unique_ptr<ResourcesImpl> m_instance{nullptr};
 
 auto ResourcesImpl::instance() -> ResourcesImpl & { return *m_instance; }
-
-auto cube_vertices() -> std::span<const Vertex> {
-  static constexpr auto vertices = std::array{
-      Vertex{{-0.5f, -0.5f, 0.5f}, {0.0f, 0.0f, 1.0f}, {0.0f, 1.0f}},
-      Vertex{{0.5f, -0.5f, 0.5f}, {0.0f, 0.0f, 1.0f}, {1.0f, 1.0f}},
-      Vertex{{0.5f, 0.5f, 0.5f}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f}},
-      Vertex{{-0.5f, 0.5f, 0.5f}, {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f}},
-
-      Vertex{{0.5f, -0.5f, -0.5f}, {0.0f, 0.0f, -1.0f}, {0.0f, 1.0f}},
-      Vertex{{-0.5f, -0.5f, -0.5f}, {0.0f, 0.0f, -1.0f}, {1.0f, 1.0f}},
-      Vertex{{-0.5f, 0.5f, -0.5f}, {0.0f, 0.0f, -1.0f}, {1.0f, 0.0f}},
-      Vertex{{0.5f, 0.5f, -0.5f}, {0.0f, 0.0f, -1.0f}, {0.0f, 0.0f}},
-
-      Vertex{{-0.5f, -0.5f, -0.5f}, {-1.0f, 0.0f, 0.0f}, {0.0f, 1.0f}},
-      Vertex{{-0.5f, -0.5f, 0.5f}, {-1.0f, 0.0f, 0.0f}, {1.0f, 1.0f}},
-      Vertex{{-0.5f, 0.5f, 0.5f}, {-1.0f, 0.0f, 0.0f}, {1.0f, 0.0f}},
-      Vertex{{-0.5f, 0.5f, -0.5f}, {-1.0f, 0.0f, 0.0f}, {0.0f, 0.0f}},
-
-      Vertex{{0.5f, -0.5f, 0.5f}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f}},
-      Vertex{{0.5f, -0.5f, -0.5f}, {1.0f, 0.0f, 0.0f}, {1.0f, 1.0f}},
-      Vertex{{0.5f, 0.5f, -0.5f}, {1.0f, 0.0f, 0.0f}, {1.0f, 0.0f}},
-      Vertex{{0.5f, 0.5f, 0.5f}, {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f}},
-
-      Vertex{{-0.5f, 0.5f, 0.5f}, {0.0f, 1.0f, 0.0f}, {0.0f, 1.0f}},
-      Vertex{{0.5f, 0.5f, 0.5f}, {0.0f, 1.0f, 0.0f}, {1.0f, 1.0f}},
-      Vertex{{0.5f, 0.5f, -0.5f}, {0.0f, 1.0f, 0.0f}, {1.0f, 0.0f}},
-      Vertex{{-0.5f, 0.5f, -0.5f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f}},
-
-      Vertex{{-0.5f, -0.5f, -0.5f}, {0.0f, -1.0f, 0.0f}, {0.0f, 1.0f}},
-      Vertex{{0.5f, -0.5f, -0.5f}, {0.0f, -1.0f, 0.0f}, {1.0f, 1.0f}},
-      Vertex{{0.5f, -0.5f, 0.5f}, {0.0f, -1.0f, 0.0f}, {1.0f, 0.0f}},
-      Vertex{{-0.5f, -0.5f, 0.5f}, {0.0f, -1.0f, 0.0f}, {0.0f, 0.0f}}};
-
-  return vertices;
-}
-
-auto cube_indices() -> std::span<const Index> {
-  static constexpr auto indices =
-      std::array{0u,  1u,  2u,  2u,  3u,  0u,  4u,  5u,  6u,  6u,  7u,  4u,
-                 8u,  9u,  10u, 10u, 11u, 8u,  12u, 13u, 14u, 14u, 15u, 12u,
-                 16u, 17u, 18u, 18u, 19u, 16u, 20u, 21u, 22u, 22u, 23u, 20u};
-  return indices;
-}
 
 auto checkerboard_bitmap() -> Bitmap {
 
@@ -81,17 +165,13 @@ auto checkerboard_bitmap() -> Bitmap {
 }
 
 auto initialize_defaults() -> bool {
-
-  ResourcesImpl::instance().default_mesh =
-      Resources::create_mesh(cube_vertices(), cube_indices());
-
   auto bitmap = checkerboard_bitmap();
   ResourcesImpl::instance().default_texture = Resources::create_texture(bitmap);
   return true;
 }
 
 [[nodiscard]]
-auto Resources::initialize(const InitializeConfig &) -> bool {
+auto ResourcesImpl::initialize(const InitializeConfig &) -> bool {
   if (m_instance != nullptr) {
     destroy();
   }
@@ -105,7 +185,7 @@ auto Resources::initialize(const InitializeConfig &) -> bool {
   return true;
 }
 
-auto Resources::destroy() -> void {
+auto ResourcesImpl::destroy() -> void {
   if (m_instance == nullptr) {
     return;
   }
@@ -393,10 +473,10 @@ auto Resources::create_texture(Bitmap &bitmap) -> std::optional<TextureRef> {
                   .setSrcAccessMask(vk::AccessFlagBits::eTransferWrite)
                   .setDstAccessMask(vk::AccessFlagBits::eShaderRead);
 
-          commandbuffer.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
-                                        vk::PipelineStageFlagBits::eFragmentShader,
-                                        vk::DependencyFlags(), nullptr, nullptr,
-                                        barrier);
+          commandbuffer.pipelineBarrier(
+              vk::PipelineStageFlagBits::eTransfer,
+              vk::PipelineStageFlagBits::eFragmentShader, vk::DependencyFlags(),
+              nullptr, nullptr, barrier);
         }
       });
 
@@ -415,13 +495,40 @@ auto Resources::create_texture(Bitmap &bitmap) -> std::optional<TextureRef> {
 }
 
 auto Resources::destroy_texture(TextureRef ref) -> void {
-  //TODO: This is a very bad fix for deleting stuff that is still in use.
+  // TODO: This is a very bad fix for deleting stuff that is still in use.
   ContextImpl::device().waitIdle();
   ResourcesImpl::instance().texture_sources.remove(
       Ref(ref.index(), ref.generation()));
 }
 
+auto Resources::primitive_box(float width, float height, float depth)
+    -> std::optional<MeshRef> {
+  const auto data = box_mesh_data(width, height, depth);
+  return create_mesh(data.vertices, data.indices);
+}
+
+auto Resources::primitive_sphere(float radius, std::uint32_t segments,
+                                 std::uint32_t rings)
+    -> std::optional<MeshRef> {
+  const auto data = capsule_mesh_data(radius, radius * 2.0f, segments,
+                                      std::max(1u, rings / 2));
+  return create_mesh(data.vertices, data.indices);
+}
+
+auto Resources::primitive_capsule(float radius, float height,
+                                  std::uint32_t segments,
+                                  std::uint32_t hemisphere_rings)
+    -> std::optional<MeshRef> {
+  const auto data =
+      capsule_mesh_data(radius, height, segments, hemisphere_rings);
+  return create_mesh(data.vertices, data.indices);
+}
+
 auto Resources::default_mesh() -> MeshRef {
+  if (!ResourcesImpl::instance().default_mesh.has_value()) {
+    ResourcesImpl::instance().default_mesh = primitive_box(1.0f, 1.0f, 1.0f);
+  }
+
   return ResourcesImpl::instance().default_mesh.value();
 }
 

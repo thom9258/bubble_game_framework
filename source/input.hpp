@@ -1,5 +1,5 @@
 #include <bubble/input.hpp>
-
+#include <bubble/initialize_config.hpp>
 #include <bubble/internal/sdl.hpp>
 
 #include <bitset>
@@ -33,6 +33,15 @@ class InputImpl {
 public:
   friend Input;
   static auto instance() -> InputImpl &;
+
+  [[nodiscard]]
+  static auto initialize(const InitializeConfig &config) -> bool;
+
+  static auto destroy() -> void;
+
+  static auto begin_frame() -> void;
+
+
   KeyboardState keyboard_state;
   MouseState mouse_state;
   std::array<GamepadState, max_gamepad_count> gamepads;

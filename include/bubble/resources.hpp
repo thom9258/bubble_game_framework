@@ -4,12 +4,10 @@
 #include <bubble/bitmap.hpp>
 #include <bubble/initialize_config.hpp>
 #include <bubble/internal/glm.hpp>
-#include <bubble/system_concept.hpp>
 
 #include <cstdint>
 #include <optional>
 #include <span>
-#include <unordered_map>
 
 namespace bubble {
 
@@ -33,6 +31,8 @@ struct AnimatedVertex {
 };
 
 using Index = std::uint32_t;
+
+//TODO: all the custom Ref types should use a shared template with a tag instead
 
 class MeshRef {
 public:
@@ -70,11 +70,6 @@ private:
 class Resources {
 public:
   [[nodiscard]]
-  static auto initialize(const InitializeConfig &config) -> bool;
-
-  static auto destroy() -> void;
-
-  [[nodiscard]]
   static auto create_mesh(std::span<const Vertex> vertices,
                           std::span<const Index> indices)
       -> std::optional<MeshRef>;
@@ -100,6 +95,20 @@ public:
   static auto destroy_texture(TextureRef ref) -> void;
 
   [[nodiscard]]
+  static auto primitive_box(float width, float height, float depth)
+      -> std::optional<MeshRef>;
+
+  [[nodiscard]]
+  static auto primitive_sphere(float radius, std::uint32_t segments,
+                               std::uint32_t rings) -> std::optional<MeshRef>;
+
+  [[nodiscard]]
+  static auto primitive_capsule(float radius, float height,
+                                std::uint32_t segments,
+                                std::uint32_t hemisphere_rings)
+      -> std::optional<MeshRef>;
+
+  [[nodiscard]]
   static auto default_mesh() -> MeshRef;
 
   [[nodiscard]]
@@ -110,5 +119,3 @@ private:
 };
 
 } // namespace bubble
-
-static_assert(bubble::System<bubble::Resources>);

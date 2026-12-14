@@ -19,8 +19,6 @@ int main(int argc, char **argv) {
   static_cast<void>(argc);
   static_cast<void>(argv);
 
-  auto bubble = bubble::Bubble<BUBBLE_REQUIRED_SYSTEMS>{};
-
   bubble::Timer init_timer;
   init_timer.start();
   auto config = bubble::InitializeConfig{};
@@ -29,16 +27,14 @@ int main(int argc, char **argv) {
   config.options.graphics_validation = true;
   config.options.presentation_mode = bubble::PresentationMode::VSync;
 
-  if (!bubble.initialize(config)) {
+  if (!bubble::initialize(config)) {
     return 1;
   }
-
 
   auto program_path = bubble::Context::program_path();
   if (program_path.has_value()) {
     std::println("Program path: {}", program_path.value().string());
-  }
-  else {
+  } else {
     std::println("Program path: <INVALID>");
   }
 
@@ -90,9 +86,9 @@ int main(int argc, char **argv) {
 
   auto should_run = true;
   while (should_run) {
-    bubble.begin_frame();
-    should_run = !bubble::Context::requested_close();
-    const auto deltatime = bubble::Renderer::deltatime().value_or(0.16);
+    bubble::begin_frame();
+    should_run = !bubble::requested_close();
+    const auto deltatime = bubble::deltatime();
 
     bubble::Input::mouse_set_locked(
         bubble::Input::down(bubble::MouseButton::Right));
@@ -175,13 +171,13 @@ int main(int argc, char **argv) {
     const float fps = ImGui::GetIO().Framerate;
     ImGui::Text("%.0f FPS (%.2f ms)", fps, 1000.0f / fps);
     ImGui::End();
-    bubble.end_frame();
+    bubble::end_frame();
   }
 
   if (fox.has_value()) {
     bubble::unload_model(*fox);
   }
 
-  bubble.destroy();
+  bubble::destroy();
   return 0;
 }

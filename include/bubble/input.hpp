@@ -1,8 +1,5 @@
 #pragma once
 
-#include "imgui.h"
-#include <bubble/system_concept.hpp>
-
 #include <cstdint>
 
 namespace bubble {
@@ -171,13 +168,6 @@ enum class GamepadAxis : std::uint8_t {
 
 class Input {
 public:
-  [[nodiscard]]
-  static auto initialize(const InitializeConfig &config) -> bool;
-
-  static auto destroy() -> void;
-
-  static auto begin_frame() -> void;
-
   [[nodiscard]] static auto down(Key key) -> bool;
   [[nodiscard]] static auto pressed(Key key) -> bool;
   [[nodiscard]] static auto released(Key key) -> bool;
@@ -214,6 +204,3 @@ private:
 };
 
 } // namespace bubble
-
-static_assert(bubble::System<bubble::Input>);
-static_assert(bubble::SystemHasBeginFrame<bubble::Input>);

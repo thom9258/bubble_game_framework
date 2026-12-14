@@ -1,20 +1,23 @@
 #pragma once
 
-#include <bubble/system_concept.hpp>
-#include <bubble/context.hpp>
-#include <bubble/renderer.hpp>
-#include <bubble/resources.hpp>
-#include <bubble/input.hpp>
-
-
-#include <concepts>
-#include <functional>
-#include <tuple>
-#include <type_traits>
-
-#define BUBBLE_REQUIRED_SYSTEMS bubble::Context, bubble::Resources, bubble::Renderer, bubble::Input
+#include "initialize_config.hpp"
 
 namespace bubble {
+
+[[nodiscard]]
+auto initialize(const InitializeConfig &config) -> bool;
+
+auto begin_frame() -> void;
+
+auto requested_close() -> bool;
+
+auto deltatime() -> double;
+
+auto end_frame() -> void;
+
+auto destroy() -> void;
+
+#if 0
 
 template <System... Systems> class Bubble {
 private:
@@ -78,6 +81,11 @@ public:
     }
   }
 
+  constexpr auto fixed_update_alpha() const -> double 
+  {
+      return m_accumulated_time / m_fixed_update_deltatime;
+  }
+
 private:
   template <typename Fn>
   [[nodiscard]]
@@ -112,5 +120,6 @@ private:
   double m_accumulated_time{0.0};
   double m_fixed_update_deltatime{1.0 / 30.0};
 };
+#endif
 
 } // namespace bubble

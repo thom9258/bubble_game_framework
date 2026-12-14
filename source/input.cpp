@@ -62,7 +62,7 @@ static std::unique_ptr<InputImpl> g_instance{nullptr};
 
 auto InputImpl::instance() -> InputImpl & { return *g_instance; }
 
-auto Input::destroy() -> void {
+auto InputImpl::destroy() -> void {
   if (g_instance == nullptr) {
     return;
   }
@@ -76,7 +76,7 @@ auto Input::destroy() -> void {
   g_instance.reset();
 }
 
-auto Input::initialize(const InitializeConfig &) -> bool {
+auto InputImpl::initialize(const InitializeConfig &) -> bool {
   if (g_instance != nullptr) {
     destroy();
   }
@@ -88,11 +88,11 @@ auto Input::initialize(const InitializeConfig &) -> bool {
 
 namespace {
 
-auto keyboard_state() -> KeyboardState & {
+auto get_keyboard_state() -> KeyboardState & {
   return InputImpl::instance().keyboard_state;
 }
 
-auto mouse_state() -> MouseState & { return InputImpl::instance().mouse_state; }
+auto get_mouse_state() -> MouseState & { return InputImpl::instance().mouse_state; }
 
 auto index(Key key) -> std::size_t {
   return static_cast<std::size_t>(std::to_underlying(key));
@@ -102,7 +102,7 @@ auto index(MouseButton button) -> std::size_t {
   return static_cast<std::size_t>(std::to_underlying(button));
 }
 
-auto gamepads() -> std::array<GamepadState, max_gamepad_count> & {
+auto get_gamepads() -> std::array<GamepadState, max_gamepad_count> & {
   return InputImpl::instance().gamepads;
 }
 
@@ -119,13 +119,13 @@ auto gamepad_at(int pad) -> GamepadState * {
   if (pad < 0 || static_cast<std::size_t>(pad) >= max_gamepad_count) {
     return nullptr;
   }
-  auto &state = gamepads()[static_cast<std::size_t>(pad)];
+  auto &state = get_gamepads()[static_cast<std::size_t>(pad)];
   return state.handle != nullptr ? &state : nullptr;
 }
 
 // Event lookup: SDL events carry the joystick instance ID, not our slot.
 auto gamepad_by_id(SDL_JoystickID id) -> GamepadState * {
-  for (auto &pad : gamepads()) {
+  for (auto &pad : get_gamepads()) {
     if (pad.handle != nullptr && pad.instance_id == id) {
       return &pad;
     }
@@ -153,7 +153,7 @@ auto add_gamepad(int device_index) -> void {
     return;
   }
 
-  for (auto &pad : gamepads()) {
+  for (auto &pad : get_gamepads()) {
     if (pad.handle == nullptr) {
       pad = GamepadState{};
       pad.handle = handle;
@@ -195,8 +195,8 @@ auto handle_input_event(const SDL_Event &event) -> void {
     if (scancode >= SDL_NUM_SCANCODES) {
       break;
     }
-    keyboard_state().down.set(scancode);
-    keyboard_state().pressed.set(scancode);
+    get_keyboard_state().down.set(scancode);
+    get_keyboard_state().pressed.set(scancode);
     break;
   }
   case SDL_KEYUP: {
@@ -205,47 +205,47 @@ auto handle_input_event(const SDL_Event &event) -> void {
       break;
     }
 
-    keyboard_state().down.reset(scancode);
-    keyboard_state().released.set(scancode);
+    get_keyboard_state().down.reset(scancode);
+    get_keyboard_state().released.set(scancode);
     break;
   }
   case SDL_WINDOWEVENT:
     if (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
-      keyboard_state().released |= keyboard_state().down;
-      keyboard_state().down.reset();
-      mouse_state().released |= mouse_state().down;
-      mouse_state().down.reset();
-      for (auto &pad : gamepads()) {
+      get_keyboard_state().released |= get_keyboard_state().down;
+      get_keyboard_state().down.reset();
+      get_mouse_state().released |= get_mouse_state().down;
+      get_mouse_state().down.reset();
+      for (auto &pad : get_gamepads()) {
         release_all(pad);
       }
     }
     break;
   case SDL_MOUSEBUTTONDOWN: {
     const auto button = static_cast<std::size_t>(event.button.button);
-    if (button >= mouse_state().down.size()) {
+    if (button >= get_mouse_state().down.size()) {
       break;
     }
-    mouse_state().down.set(button);
-    mouse_state().pressed.set(button);
+    get_mouse_state().down.set(button);
+    get_mouse_state().pressed.set(button);
     break;
   }
   case SDL_MOUSEBUTTONUP: {
     const auto button = static_cast<std::size_t>(event.button.button);
-    if (button >= mouse_state().down.size()) {
+    if (button >= get_mouse_state().down.size()) {
       break;
     }
-    mouse_state().down.reset(button);
-    mouse_state().released.set(button);
+    get_mouse_state().down.reset(button);
+    get_mouse_state().released.set(button);
     break;
   }
   case SDL_MOUSEMOTION: {
     if (!Input::mouse_locked()) {
-      mouse_state().position.x = static_cast<float>(event.motion.x);
-      mouse_state().position.y = static_cast<float>(event.motion.y);
+      get_mouse_state().position.x = static_cast<float>(event.motion.x);
+      get_mouse_state().position.y = static_cast<float>(event.motion.y);
     }
 
-    mouse_state().delta.dx += static_cast<float>(event.motion.xrel);
-    mouse_state().delta.dy += static_cast<float>(event.motion.yrel);
+    get_mouse_state().delta.dx += static_cast<float>(event.motion.xrel);
+    get_mouse_state().delta.dy += static_cast<float>(event.motion.yrel);
     break;
   }
   case SDL_MOUSEWHEEL: {
@@ -253,7 +253,7 @@ auto handle_input_event(const SDL_Event &event) -> void {
     if (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) {
       amount = -amount;
     }
-    mouse_state().scroll += amount;
+    get_mouse_state().scroll += amount;
     break;
   }
   case SDL_CONTROLLERDEVICEADDED:
@@ -297,14 +297,14 @@ auto handle_input_event(const SDL_Event &event) -> void {
 
 } // namespace
 
-auto Input::begin_frame() -> void {
-  keyboard_state().pressed.reset();
-  keyboard_state().released.reset();
-  mouse_state().pressed.reset();
-  mouse_state().released.reset();
-  mouse_state().delta = MouseDelta{0.0f, 0.0f};
-  mouse_state().scroll = 0.0f;
-  for (auto &pad : gamepads()) {
+auto InputImpl::begin_frame() -> void {
+  get_keyboard_state().pressed.reset();
+  get_keyboard_state().released.reset();
+  get_mouse_state().pressed.reset();
+  get_mouse_state().released.reset();
+  get_mouse_state().delta = MouseDelta{0.0f, 0.0f};
+  get_mouse_state().scroll = 0.0f;
+  for (auto &pad : get_gamepads()) {
     pad.pressed.reset();
     pad.released.reset();
   }
@@ -315,15 +315,15 @@ auto Input::begin_frame() -> void {
 }
 
 auto Input::down(Key key) -> bool {
-  return keyboard_state().down.test(index(key));
+  return get_keyboard_state().down.test(index(key));
 }
 
 auto Input::pressed(Key key) -> bool {
-  return keyboard_state().pressed.test(index(key));
+  return get_keyboard_state().pressed.test(index(key));
 }
 
 auto Input::released(Key key) -> bool {
-  return keyboard_state().released.test(index(key));
+  return get_keyboard_state().released.test(index(key));
 }
 
 auto Input::axis(Key negative, Key positive) -> float {
@@ -342,23 +342,23 @@ auto Input::ctrl() -> bool {
 auto Input::alt() -> bool { return down(Key::LeftAlt) || down(Key::RightAlt); }
 
 auto Input::down(MouseButton button) -> bool {
-  return mouse_state().down.test(index(button));
+  return get_mouse_state().down.test(index(button));
 }
 
 auto Input::pressed(MouseButton button) -> bool {
-  return mouse_state().pressed.test(index(button));
+  return get_mouse_state().pressed.test(index(button));
 }
 
 auto Input::released(MouseButton button) -> bool {
-  return mouse_state().released.test(index(button));
+  return get_mouse_state().released.test(index(button));
 }
 
 [[nodiscard]] auto Input::mouse_position() -> MousePosition {
-  return mouse_state().position;
+  return get_mouse_state().position;
 }
 
 [[nodiscard]] auto Input::mouse_delta() -> MouseDelta {
-  return mouse_state().delta;
+  return get_mouse_state().delta;
 }
 
 auto Input::mouse_set_locked(bool locked) -> void {
@@ -368,7 +368,7 @@ auto Input::mouse_set_locked(bool locked) -> void {
 
   std::ignore = SDL_SetRelativeMouseMode(static_cast<SDL_bool>(locked));
   if (locked) {
-    mouse_state().delta = MouseDelta{0.0f, 0.0f};
+    get_mouse_state().delta = MouseDelta{0.0f, 0.0f};
   }
 }
 
@@ -399,7 +399,7 @@ auto Input::released(GamepadButton button, int pad) -> bool {
   if (pad < 0 || static_cast<std::size_t>(pad) >= max_gamepad_count) {
     return false;
   }
-  return gamepads()[static_cast<std::size_t>(pad)].released.test(index(button));
+  return get_gamepads()[static_cast<std::size_t>(pad)].released.test(index(button));
 }
 
 auto Input::axis(GamepadAxis axis, int pad) -> float {

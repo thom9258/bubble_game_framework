@@ -88,6 +88,16 @@ public:
   friend Renderer;
   static auto instance() -> RendererImpl &;
 
+  [[nodiscard]]
+  static auto initialize(const InitializeConfig &config) -> bool;
+
+  static auto destroy() -> void;
+
+  static auto begin_frame() -> void;
+
+  static auto end_frame() -> void;
+
+
   Timer deltatime_timer;
   double deltatime{0};
   Color clearcolor{255, 0, 0, 255};

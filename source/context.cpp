@@ -1,4 +1,5 @@
 #include "context.hpp"
+#include "bubble/context.hpp"
 
 #include <SDL.h>
 #include <SDL2/SDL_filesystem.h>
@@ -6,7 +7,10 @@
 #include <print>
 #include <ranges>
 #include <utility>
+#include <vulkan/vulkan_core.h>
 #include <vulkan/vulkan_enums.hpp>
+#include <vulkan/vulkan_handles.hpp>
+#include <vulkan/vulkan_structs.hpp>
 
 namespace bubble {
 
@@ -14,7 +18,7 @@ static std::unique_ptr<ContextImpl> g_instance{nullptr};
 
 auto ContextImpl::instance() -> ContextImpl & { return *g_instance; }
 
-auto Context::destroy() -> void {
+auto ContextImpl::destroy() -> void {
   if (g_instance == nullptr) {
     return;
   }
@@ -37,7 +41,6 @@ auto stringify(LogType type) {
 }
 
 auto Context::program_path() -> std::optional<std::filesystem::path> {
-
   auto *cpath = SDL_GetBasePath();
   if (cpath == nullptr) {
     return std::nullopt;
@@ -371,9 +374,8 @@ auto initialize_device() -> bool {
           .setQueuePriorities(queue_priorities)
           .setQueueCount(1);
 
-  std::array<const char *, 1> constexpr device_extensions{
-      VK_KHR_SWAPCHAIN_EXTENSION_NAME,
-  };
+  const auto device_extensions = std::array{
+      VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME};
 
   const auto features = vk::PhysicalDeviceFeatures{}
                             .setFillModeNonSolid(true)
@@ -422,14 +424,9 @@ auto poll_events() -> void {
   ContextImpl::instance().events = events;
 }
 
-auto Context::begin_frame() -> void { poll_events(); }
+auto ContextImpl::begin_frame() -> void { poll_events(); }
 
-[[nodiscard]]
-auto Context::requested_close() -> bool {
-  return ContextImpl::instance().requested_close;
-}
-
-auto Context::initialize(const InitializeConfig &config) -> bool {
+auto ContextImpl::initialize(const InitializeConfig &config) -> bool {
   if (g_instance != nullptr) {
     destroy();
   }
@@ -500,6 +497,32 @@ auto ContextImpl::device() -> vk::Device { return instance().m_device.get(); }
 
 auto ContextImpl::physical_device() -> vk::PhysicalDevice {
   return instance().m_physical_device;
+}
+
+auto Context::memory_usage() -> std::vector<GPUMemoryUsage> {
+
+  auto budget_properties = vk::PhysicalDeviceMemoryBudgetPropertiesEXT{};
+  auto properties = vk::PhysicalDeviceMemoryProperties2KHR{};
+  properties.pNext = &budget_properties;
+  ContextImpl::physical_device().getMemoryProperties2(&properties);
+
+  auto usages = std::vector<GPUMemoryUsage>{};
+  const auto memory_heap_count = properties.memoryProperties.memoryHeapCount;
+  for (std::uint32_t i = 0; i < memory_heap_count; i++) {
+    usages.emplace_back();
+
+    const auto is_device_local =
+        properties.memoryProperties.memoryHeaps[i].flags &
+        vk::MemoryHeapFlagBits::eDeviceLocal;
+
+    usages.back().type =
+        is_device_local ? GPUMemoryUsageType::GPU : GPUMemoryUsageType::CPU;
+    usages.back().total = properties.memoryProperties.memoryHeaps[i].size;
+    usages.back().budget = budget_properties.heapBudget[i];
+    usages.back().usage = budget_properties.heapUsage[i];
+  }
+
+  return usages;
 }
 
 } // namespace bubble

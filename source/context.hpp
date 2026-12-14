@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bubble/initialize_config.hpp>
 #include <bubble/context.hpp>
 
 #include "sdl_vulkan.hpp"
@@ -13,10 +14,12 @@
 
 #define LOG_INFO(MSG, ...)                                                     \
   bubble::ContextImpl::instance().logcallback(LogType::info,                   \
-                                              std::format(MSG, ##__VA_ARGS__))
+                                              std::format(MSG, ##__VA_ARGS__)) 
+
 #define LOG_WARN(MSG, ...)                                                     \
   bubble::ContextImpl::instance().logcallback(LogType::warn,                   \
                                               std::format(MSG, ##__VA_ARGS__))
+
 #define LOG_ERROR(MSG, ...)                                                    \
   bubble::ContextImpl::instance().logcallback(LogType::error,                  \
                                               std::format(MSG, ##__VA_ARGS__))
@@ -52,6 +55,14 @@ private:
 class ContextImpl {
 public:
   friend Context;
+
+  [[nodiscard]]
+  static auto initialize(const InitializeConfig &config) -> bool;
+
+  static auto destroy() -> void;
+
+  static auto begin_frame() -> void;
+
 
   static auto instance() -> ContextImpl &;
 
@@ -111,8 +122,6 @@ public:
 private:
   ContextImpl() = default;
 };
-
-auto begin_frame() -> void;
 
 auto get_queue_family(vk::PhysicalDevice device, vk::SurfaceKHR surface)
     -> std::optional<std::uint32_t>;

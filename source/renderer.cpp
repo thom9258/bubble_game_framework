@@ -1344,7 +1344,7 @@ auto render_imgui(vk::CommandBuffer commandbuffer) -> void {
   ImGui_ImplVulkan_RenderDrawData(draw_data, commandbuffer, imgui_pipeline);
 }
 
-auto Renderer::destroy() -> void {
+auto RendererImpl::destroy() -> void {
   if (g_instance == nullptr) {
     return;
   }
@@ -1355,7 +1355,7 @@ auto Renderer::destroy() -> void {
 }
 
 [[nodiscard]]
-auto Renderer::initialize(const InitializeConfig &config) -> bool {
+auto RendererImpl::initialize(const InitializeConfig &config) -> bool {
   if (g_instance != nullptr) {
     destroy();
   }
@@ -1480,7 +1480,7 @@ auto wait_for_next_frame() -> RenderFrame {
   return RenderFrame::Yes;
 }
 
-auto Renderer::begin_frame() -> void {
+auto RendererImpl::begin_frame() -> void {
 
   if (RendererImpl::instance().swapchain_dirty) {
     LOG_WARN("Swapchain was dirty, but resizing is not implemented yet");
@@ -1499,8 +1499,7 @@ auto Renderer::begin_frame() -> void {
 
   if (duration.has_value()) {
     RendererImpl::instance().deltatime = duration.value().count();
-  }
-  else {
+  } else {
     RendererImpl::instance().deltatime = 0;
   }
 
@@ -1556,7 +1555,7 @@ auto projection_matrix() -> glm::mat4 {
   return proj;
 }
 
-auto Renderer::end_frame() -> void {
+auto RendererImpl::end_frame() -> void {
   if (!RendererImpl::instance().frame_acquired) {
     ImGui::EndFrame();
     return;
@@ -2250,14 +2249,6 @@ auto Renderer::add_light(PointLight light) -> void {
   RendererImpl::instance()
       .frames[RendererImpl::instance().flightframe]
       .point_lights.push_back(light);
-}
-
-auto Renderer::deltatime() -> double {
-  return RendererImpl::instance().deltatime;
-}
-
-constexpr auto fixed_update_alpha() const -> float {
-  return static_cast<float>(m_accumulated_time / m_fixed_update_deltatime);
 }
 
 } // namespace bubble

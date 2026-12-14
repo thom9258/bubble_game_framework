@@ -5,7 +5,6 @@
 #include <bubble/camera.hpp>
 #include <bubble/internal/glm.hpp>
 #include <bubble/resources.hpp>
-#include <bubble/system_concept.hpp>
 
 namespace bubble {
 
@@ -29,15 +28,6 @@ struct PointLight {
 
 class Renderer {
 public:
-  [[nodiscard]]
-  static auto initialize(const InitializeConfig &config) -> bool;
-
-  static auto destroy() -> void;
-
-  static auto begin_frame() -> void;
-
-  static auto end_frame() -> void;
-
   static auto set_clearcolor(Color color) -> void;
 
   static auto add_light(HemisphereLight light) -> void;
@@ -58,16 +48,8 @@ public:
                             TextureRef texture,
                             std::span<const glm::mat4> bone_matrices) -> void;
 
-  static auto deltatime() -> double;
-
-  static auto fixed_update_alpha() -> double;
-
 private:
   Renderer() = delete;
 };
 
 } // namespace bubble
-
-static_assert(bubble::System<bubble::Renderer>);
-static_assert(bubble::SystemHasBeginFrame<bubble::Renderer>);
-static_assert(bubble::SystemHasEndFrame<bubble::Renderer>);

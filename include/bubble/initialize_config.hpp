@@ -21,6 +21,8 @@ struct InitializeConfig {
     bool graphics_validation{false};
     PresentationMode presentation_mode{PresentationMode::VSync};
     bool gamecontroller_support{true};
+    std::uint32_t fixed_update_rate{60};
+    std::uint32_t fixed_update_max_steps{8};
   } options;
 };
 
