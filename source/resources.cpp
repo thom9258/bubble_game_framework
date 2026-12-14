@@ -98,15 +98,15 @@ auto capsule_mesh_data(float radius, float height,
   for (std::uint32_t ring = 0; ring < ring_count; ++ring) {
     const bool top = ring <= hemisphere_rings;
     const auto step = top ? ring : ring - 1;
-    const auto phi =
-        static_cast<float>(step) / hemisphere_rings * pi * 0.5f; // 0..pi
+    const auto phi = static_cast<float>(step) /
+                     static_cast<float>(hemisphere_rings) * pi * 0.5f; // 0..pi
     const auto y_offset = top ? half_cylinder : -half_cylinder;
 
     const auto ring_radius = std::sin(phi);
     const auto ny = std::cos(phi);
 
     for (std::uint32_t seg = 0; seg < columns; ++seg) {
-      const auto u = static_cast<float>(seg) / segments;
+      const auto u = static_cast<float>(seg) / static_cast<float>(segments);
       const auto theta = u * 2.0f * pi;
 
       const auto nx = ring_radius * std::cos(theta);
@@ -164,9 +164,34 @@ auto checkerboard_bitmap() -> Bitmap {
   return bitmap;
 }
 
+auto Resources::primitive_box(float width, float height, float depth)
+    -> std::optional<MeshRef> {
+  const auto data = box_mesh_data(width, height, depth);
+  return create_mesh(data.vertices, data.indices);
+}
+
+auto Resources::primitive_sphere(float radius, std::uint32_t segments,
+                                 std::uint32_t rings)
+    -> std::optional<MeshRef> {
+  const auto data = capsule_mesh_data(radius, radius * 2.0f, segments,
+                                      std::max(1u, rings / 2));
+  return create_mesh(data.vertices, data.indices);
+}
+
+auto Resources::primitive_capsule(float radius, float height,
+                                  std::uint32_t segments,
+                                  std::uint32_t hemisphere_rings)
+    -> std::optional<MeshRef> {
+  const auto data =
+      capsule_mesh_data(radius, height, segments, hemisphere_rings);
+  return create_mesh(data.vertices, data.indices);
+}
+
 auto initialize_defaults() -> bool {
   auto bitmap = checkerboard_bitmap();
   ResourcesImpl::instance().default_texture = Resources::create_texture(bitmap);
+  ResourcesImpl::instance().default_mesh =
+      Resources::primitive_box(1.0f, 1.0f, 1.0f);
   return true;
 }
 
@@ -501,34 +526,7 @@ auto Resources::destroy_texture(TextureRef ref) -> void {
       Ref(ref.index(), ref.generation()));
 }
 
-auto Resources::primitive_box(float width, float height, float depth)
-    -> std::optional<MeshRef> {
-  const auto data = box_mesh_data(width, height, depth);
-  return create_mesh(data.vertices, data.indices);
-}
-
-auto Resources::primitive_sphere(float radius, std::uint32_t segments,
-                                 std::uint32_t rings)
-    -> std::optional<MeshRef> {
-  const auto data = capsule_mesh_data(radius, radius * 2.0f, segments,
-                                      std::max(1u, rings / 2));
-  return create_mesh(data.vertices, data.indices);
-}
-
-auto Resources::primitive_capsule(float radius, float height,
-                                  std::uint32_t segments,
-                                  std::uint32_t hemisphere_rings)
-    -> std::optional<MeshRef> {
-  const auto data =
-      capsule_mesh_data(radius, height, segments, hemisphere_rings);
-  return create_mesh(data.vertices, data.indices);
-}
-
 auto Resources::default_mesh() -> MeshRef {
-  if (!ResourcesImpl::instance().default_mesh.has_value()) {
-    ResourcesImpl::instance().default_mesh = primitive_box(1.0f, 1.0f, 1.0f);
-  }
-
   return ResourcesImpl::instance().default_mesh.value();
 }
 

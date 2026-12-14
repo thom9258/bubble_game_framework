@@ -97,9 +97,13 @@ public:
 
   static auto end_frame() -> void;
 
-
   Timer deltatime_timer;
   double deltatime{0};
+  double fixed_update_max_safe_deltatime{0.25};
+  double fixed_update_accumulated_time{0.0};
+  double fixed_update_deltatime{1.0 / 60.0};
+  std::uint32_t fixed_update_max_steps{8};
+
   Color clearcolor{255, 0, 0, 255};
   Camera camera{glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, 1.0f)};
   bool swapchain_dirty{false};

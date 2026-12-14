@@ -26,15 +26,6 @@
 
 namespace bubble {
 
-auto maybe_insert(auto &map, std::string_view name, auto &&value) -> bool {
-  if (map.contains(std::string(name))) {
-    return false;
-  }
-
-  map.emplace(std::make_pair(name, value));
-  return true;
-}
-
 struct CgltfDeleter {
   void operator()(cgltf_data *d) const noexcept { cgltf_free(d); }
 };

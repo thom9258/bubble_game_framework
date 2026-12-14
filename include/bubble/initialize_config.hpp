@@ -23,6 +23,7 @@ struct InitializeConfig {
     bool gamecontroller_support{true};
     std::uint32_t fixed_update_rate{60};
     std::uint32_t fixed_update_max_steps{8};
+    double fixed_update_max_safe_deltatime{0.25};
   } options;
 };
 

@@ -5,25 +5,24 @@
 #include "renderer.hpp"
 #include "resources.hpp"
 
+#include <algorithm>
+
 namespace bubble {
 
 auto initialize(const InitializeConfig &config) -> bool {
   if (!ContextImpl::initialize(config)) {
     return false;
   }
+  if (!ResourcesImpl::initialize(config)) {
+    destroy();
+    return false;
+  }
   if (!RendererImpl::initialize(config)) {
-    ContextImpl::destroy();
+    destroy();
     return false;
   }
   if (!InputImpl::initialize(config)) {
-    RendererImpl::destroy();
-    ContextImpl::destroy();
-    return false;
-  }
-  if (!ResourcesImpl::initialize(config)) {
-    InputImpl::destroy();
-    RendererImpl::destroy();
-    ContextImpl::destroy();
+    destroy();
     return false;
   }
 
@@ -42,12 +41,45 @@ auto requested_close() -> bool {
 
 auto deltatime() -> double { return RendererImpl::instance().deltatime; }
 
+auto fixed_update_alpha() -> double {
+  return RendererImpl::instance().fixed_update_accumulated_time /
+         RendererImpl::instance().fixed_update_deltatime;
+}
+
+auto fixed_update_evaluate(const FixedUpdateFn &fixed_update) -> void {
+  auto &renderer = RendererImpl::instance();
+  const auto max_safe_deltatime = renderer.fixed_update_max_safe_deltatime;
+  const auto safe_deltatime = std::min(max_safe_deltatime, deltatime());
+  renderer.fixed_update_accumulated_time += safe_deltatime;
+  auto iterations = std::size_t{0};
+  const auto should_call_fixed_update = [&]() -> bool {
+    const auto has_enough_time = renderer.fixed_update_accumulated_time >=
+                                 renderer.fixed_update_deltatime;
+
+    const auto has_iterations_left =
+        iterations < renderer.fixed_update_max_steps;
+    return has_enough_time && has_iterations_left;
+  };
+
+  while (should_call_fixed_update()) {
+    renderer.fixed_update_accumulated_time -= renderer.fixed_update_deltatime;
+    fixed_update(renderer.fixed_update_deltatime);
+    iterations++;
+  }
+
+  if (iterations <= renderer.fixed_update_max_steps) {
+    renderer.fixed_update_accumulated_time =
+        std::fmod(renderer.fixed_update_accumulated_time,
+                  renderer.fixed_update_deltatime);
+  }
+}
+
 auto end_frame() -> void { RendererImpl::end_frame(); }
 
 auto destroy() -> void {
-  ResourcesImpl::destroy();
   InputImpl::destroy();
   RendererImpl::destroy();
+  ResourcesImpl::destroy();
   ContextImpl::destroy();
 }
 

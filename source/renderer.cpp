@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "bubble/initialize_config.hpp"
 #include "bubble/renderer.hpp"
 #include "context.hpp"
 #include "flat_sorted_set.hpp"
@@ -71,6 +72,17 @@ auto get_best_swapchain_surface_format(
   }
 
   return availables.front();
+}
+
+auto initialize_fixed_update(const InitializeConfig &config) -> bool {
+  RendererImpl::instance().fixed_update_deltatime =
+      1.0 / static_cast<double>(config.options.fixed_update_rate);
+
+  RendererImpl::instance().fixed_update_max_steps =
+      config.options.fixed_update_max_steps;
+  RendererImpl::instance().fixed_update_max_safe_deltatime =
+      config.options.fixed_update_max_safe_deltatime;
+  return true;
 }
 
 auto initialize_rendergraphs() -> bool {
@@ -1361,6 +1373,10 @@ auto RendererImpl::initialize(const InitializeConfig &config) -> bool {
   }
 
   g_instance.reset(new RendererImpl);
+
+  if (!initialize_fixed_update(config)) {
+    return false;
+  }
 
   if (!initialize_rendergraphs()) {
     return false;
