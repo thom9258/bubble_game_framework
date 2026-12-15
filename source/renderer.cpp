@@ -66,8 +66,8 @@ auto to_uniform(SpotLight l) -> SpotLightUniform {
   u.direction = glm::normalize(l.direction);
   u.color = glm::vec3(l.color.r, l.color.g, l.color.b) / 255.0f;
   u.intensity = l.intensity;
-  u.cos_inner = std::cos(l.inner_angle);
   u.cos_outer = std::cos(l.outer_angle);
+  u.cos_inner = std::max(std::cos(l.inner_angle), u.cos_outer + 1e-4f);
   return u;
 }
 
@@ -1553,6 +1553,9 @@ auto RendererImpl::begin_frame() -> void {
   RendererImpl::instance()
       .frames[RendererImpl::instance().flightframe]
       .point_lights.clear();
+  RendererImpl::instance()
+      .frames[RendererImpl::instance().flightframe]
+      .spot_lights.clear();
 
   // Only reset gpu resources if the frame is ready to be used
   if (RendererImpl::instance().frame_acquired) {
@@ -2012,7 +2015,7 @@ auto RendererImpl::end_frame() -> void {
                                  .point_lights;
 
         const auto point_lights_size =
-            std::min(point_lights.size(), std::size_t{4});
+            std::min(point_lights.size(), max_point_lights);
         for (std::size_t i = 0; i < point_lights_size; i++) {
           uniform.point_lights[i] = to_uniform(point_lights[i]);
         }
@@ -2022,6 +2025,16 @@ auto RendererImpl::end_frame() -> void {
              std::min(max_animation_bones, command.bone_matrices.size());
              curr_bone++) {
           uniform.animation_bones[curr_bone] = command.bone_matrices[curr_bone];
+        }
+
+        auto &spot_lights = RendererImpl::instance()
+                                .frames[RendererImpl::instance().flightframe]
+                                .spot_lights;
+
+        const auto spot_lights_size =
+            std::min(spot_lights.size(), max_spot_lights);
+        for (std::size_t i = 0; i < spot_lights_size; i++) {
+          uniform.spot_lights[i] = to_uniform(spot_lights[i]);
         }
 
         auto allocation =
@@ -2274,22 +2287,40 @@ auto Renderer::draw_animated(glm::mat4 location, AnimatedMeshRef mesh,
                                       std::ranges::to<std::vector>());
 }
 
-auto Renderer::draw_light(HemisphereLight light) -> void {
-  RendererImpl::instance()
-      .frames[RendererImpl::instance().flightframe]
-      .hemisphere_lights.push_back(light);
+auto Renderer::draw_light(HemisphereLight light, float intensity) -> void {
+  auto &lights = RendererImpl::instance()
+                     .frames[RendererImpl::instance().flightframe]
+                     .hemisphere_lights;
+
+  lights.push_back(light);
+  lights.back().intensity *= intensity;
 }
 
-auto Renderer::draw_light(DirectionalLight light) -> void {
-  RendererImpl::instance()
-      .frames[RendererImpl::instance().flightframe]
-      .directional_lights.push_back(light);
+auto Renderer::draw_light(DirectionalLight light, float intensity) -> void {
+  auto &lights = RendererImpl::instance()
+                     .frames[RendererImpl::instance().flightframe]
+                     .directional_lights;
+
+  lights.push_back(light);
+  lights.back().intensity *= intensity;
 }
 
-auto Renderer::draw_light(PointLight light) -> void {
-  RendererImpl::instance()
-      .frames[RendererImpl::instance().flightframe]
-      .point_lights.push_back(light);
+auto Renderer::draw_light(PointLight light, float intensity) -> void {
+  auto &lights = RendererImpl::instance()
+                     .frames[RendererImpl::instance().flightframe]
+                     .point_lights;
+
+  lights.push_back(light);
+  lights.back().intensity *= intensity;
+}
+
+auto Renderer::draw_light(SpotLight light, float intensity) -> void {
+  auto &lights = RendererImpl::instance()
+                     .frames[RendererImpl::instance().flightframe]
+                     .spot_lights;
+
+  lights.push_back(light);
+  lights.back().intensity *= intensity;
 }
 
 } // namespace bubble

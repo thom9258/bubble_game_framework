@@ -21,11 +21,11 @@ void main() {
     vec3 light = hemisphere_light(info.hemisphere_light, normal);
     light += directional_light(info.directional_light, normal);
 
-    for (int i = 0; i < POINT_LIGHT_COUNT; i++) {
+    for (int i = 0; i < BUBBLE_MAX_POINTLIGHTS; i++) {
         light += point_light(info.point_lights[i], normal, in_world_position);
     }
 
-    for (int i = 0; i < SPOT_LIGHT_COUNT; i++) {
+    for (int i = 0; i < BUBBLE_MAX_SPOTLIGHTS; i++) {
         light += spot_light(info.spot_lights[i], normal, in_world_position);
     }
 

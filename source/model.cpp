@@ -72,7 +72,7 @@ auto convert_light(const cgltf_light &l, cgltf_size index)
         glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, -1.0f), to_color(l.color),
         l.intensity,     l.spot_inner_cone_angle,      l.spot_outer_cone_angle};
     return out;
-  default: // spot (and invalid): no bubble equivalent yet
+  default:
     return std::nullopt;
   }
 }
@@ -366,7 +366,7 @@ auto convert_primitive(const cgltf_primitive &prim, const cgltf_data &data)
 struct CgltfContext {
   const cgltf_data *data;
   std::vector<std::vector<std::size_t>> mesh_map;
-  std::vector<std::size_t> light_map;
+  std::vector<std::optional<std::size_t>> light_map;
   std::vector<std::string> unique_node_names;
 };
 
@@ -404,6 +404,12 @@ auto convert_node(const cgltf_node &node, const CgltfContext &ctx)
     const auto mesh_idx =
         static_cast<std::size_t>(node.mesh - ctx.data->meshes);
     model.meshes = ctx.mesh_map[mesh_idx];
+  }
+
+  if (node.light) {
+    const auto light_idx =
+        static_cast<std::size_t>(node.light - ctx.data->lights);
+    model.light = ctx.light_map[light_idx];
   }
 
   model.children.reserve(node.children_count);
@@ -586,7 +592,6 @@ auto load_gltf_scene(std::filesystem::path path)
   }
 
   auto scene = GltfScene{};
-  scene.extras = extras_string(data->extras);
 
   // --- Bitmaps: each glTF image decoded at most once, on first use --------
   std::vector<std::optional<std::size_t>> image_to_bitmap(data->images_count);
@@ -626,17 +631,18 @@ auto load_gltf_scene(std::filesystem::path path)
                                            mat.name, b.error()));
       }
       mat.diffuse = *b;
-      mat.alpha_mode = to_alpha_mode(m.alpha_mode);
-      mat.alpha_cutoff = m.alpha_cutoff;
-      mat.is_double_sided = m.double_sided != 0;
-      mat.is_unlit = m.unlit != 0;
-      mat.extras = extras_string(m.extras);
     }
+
+    mat.alpha_mode = to_alpha_mode(m.alpha_mode);
+    mat.alpha_cutoff = m.alpha_cutoff;
+    mat.is_double_sided = m.double_sided != 0;
+    mat.is_unlit = m.unlit != 0;
+    mat.extras = extras_string(m.extras);
     scene.materials.push_back(std::move(mat));
   }
 
   // --- Meshes: every glTF primitive once; nodes reference them by index ---
-  auto ctx = CgltfContext{data.get(), {}, {}};
+  auto ctx = CgltfContext{data.get(), {}, {}, {}};
   ctx.unique_node_names = unique_node_names(*data); // new
 
   ctx.mesh_map.resize(data->meshes_count);
@@ -647,8 +653,10 @@ auto load_gltf_scene(std::filesystem::path path)
       if (!mesh.has_value()) {
         return std::unexpected(std::format("{}: mesh {} primitive {}: {}",
                                            path_str, mi, pi, mesh.error()));
-      } else {
-        mesh.value()->extras = extras_string(gm.extras);
+      }
+
+      if (mesh.value().has_value()) {
+        mesh.value().value().extras = extras_string(gm.extras);
         scene.meshes.push_back(std::move(**mesh));
         ctx.mesh_map[mi].push_back(scene.meshes.size() - 1);
       }
@@ -661,9 +669,6 @@ auto load_gltf_scene(std::filesystem::path path)
     if (auto light = convert_light(data->lights[li], li)) {
       scene.lights.push_back(std::move(*light));
       ctx.light_map[li] = scene.lights.size() - 1;
-    } else {
-      LOG_WARN("{}: light {} is a spot light, which is not supported; skipped",
-               path_str, li);
     }
   }
 
@@ -676,6 +681,7 @@ auto load_gltf_scene(std::filesystem::path path)
 
   std::vector<const cgltf_node *> root_nodes;
   if (gs) {
+    scene.extras = extras_string(gs->extras);
     for (cgltf_size i = 0; i < gs->nodes_count; ++i) {
       root_nodes.push_back(gs->nodes[i]);
     }
@@ -732,7 +738,7 @@ struct UploadedMesh {
 };
 
 // `uploaded` is indexed like GltfScene::meshes.
-auto convert_node(const CgltfContext &ctx, const GltfModel &model,
+auto convert_node(const GltfModel &model,
                   const std::vector<UploadedMesh> &uploaded) -> ModelTreeNode {
   ModelTreeNode node;
   node.name = model.name;
@@ -745,14 +751,6 @@ auto convert_node(const CgltfContext &ctx, const GltfModel &model,
     else
       node.meshes.push_back({*u.mesh, u.texture});
   }
-
-  if (node.light) {
-    const auto light_idx =
-        static_cast<std::size_t>(node.light - ctx.data->lights);
-    model.light = ctx.light_map[light_idx]; // stays nullopt for skipped lights
-  }
-
-  model.extras = extras_string(node.extras);
 
   node.children.reserve(model.children.size());
   for (const auto &child : model.children) {
@@ -973,13 +971,12 @@ auto draw_model(const Model &model, glm::mat4 transform,
 
 namespace {
 auto draw_node_lights(const GltfScene &scene, const GltfModel &node,
-                      glm::mat4 parent) -> void {
+                      glm::mat4 parent, float intensity) -> void {
   const glm::mat4 world = parent * node.transform;
 
   if (node.light) {
     std::visit(
         [&](auto light) {
-          using T = decltype(light);
           if constexpr (requires { light.position; }) {
             light.position = glm::vec3(world * glm::vec4(light.position, 1.0f));
           }
@@ -989,20 +986,21 @@ auto draw_node_lights(const GltfScene &scene, const GltfModel &node,
                 glm::normalize(glm::mat3(world) * light.direction);
           }
 
-          Renderer::draw_light(light);
+          Renderer::draw_light(light, intensity);
         },
         scene.lights[*node.light].light);
   }
 
   for (const auto &child : node.children) {
-    draw_node_lights(scene, child, world);
+    draw_node_lights(scene, child, world, intensity);
   }
 }
 } // namespace
 
-auto draw_model_lights(const Model &model, glm::mat4 transform) -> void {
+auto draw_model_lights(const Model &model, glm::mat4 transform, float intensity)
+    -> void {
   for (const auto &root : model.scene.roots) {
-    draw_node_lights(model.scene, root, transform);
+    draw_node_lights(model.scene, root, transform, intensity);
   }
 }
 

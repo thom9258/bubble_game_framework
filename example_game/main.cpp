@@ -69,6 +69,14 @@ int main(int argc, char **argv) {
     std::println("no clip named 'Walk'");
   }
 
+  auto lamp = bubble::load_model(
+      "/home/th/Assets/glTF-Sample-Models/2.0/LightsPunctualLamp/glTF-Binary/"
+      "LightsPunctualLamp.glb");
+  if (!lamp) {
+    std::println("Lamp load error: '{}'", lamp.error());
+    return 1;
+  }
+
   auto camera =
       bubble::Camera(glm::vec3(0.0f, 0.0f, -3.0f), glm::vec3(0.0f, 0.0f, 1.0f));
 
@@ -155,6 +163,11 @@ int main(int argc, char **argv) {
 
     fox_animator.update(static_cast<float>(deltatime));
     bubble::draw_model(*fox, fox_transform, fox_animator);
+
+    const auto lamp_transform =
+        glm::translate(glm::mat4(1.0f), glm::vec3(-2.5f, 0.0f, 0.0f));
+    bubble::draw_model(*lamp, lamp_transform);
+    bubble::draw_model_lights(*lamp, lamp_transform, 0.05f);
 
     ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
     ImGui::Begin("Debug", nullptr,

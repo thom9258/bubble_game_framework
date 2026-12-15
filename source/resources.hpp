@@ -2,10 +2,11 @@
 
 #include <bubble/resources.hpp>
 
+#include "defs.hpp"
 #include "generational_array.hpp"
 #include "gpu_buffer.hpp"
-#include "texture.hpp"
 #include "stb.hpp"
+#include "texture.hpp"
 
 namespace bubble {
 
@@ -49,9 +50,10 @@ public:
   [[nodiscard]]
   auto get(TextureRef ref) -> TextureSource *;
 
-  GenerationalArray<MeshSource, 100> mesh_sources;
-  GenerationalArray<AnimatedMeshSource, 100> animated_mesh_sources;
-  GenerationalArray<TextureSource, 100> texture_sources;
+  GenerationalArray<MeshSource, max_gpu_meshes> mesh_sources;
+  GenerationalArray<AnimatedMeshSource, max_gpu_animated_meshes>
+      animated_mesh_sources;
+  GenerationalArray<TextureSource, max_gpu_textures> texture_sources;
 
   std::optional<MeshRef> default_mesh;
   std::optional<TextureRef> default_texture;

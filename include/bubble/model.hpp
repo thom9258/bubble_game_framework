@@ -134,6 +134,8 @@ auto draw_model(const Model &model, glm::mat4 transform) -> void;
 auto draw_model(const Model &model, glm::mat4 transform,
                 const Animator &animator) -> void;
 
+auto draw_model_lights(const Model &model, glm::mat4 transform, float intensity = 1.0f) -> void;
+
 auto unload_model(Model &model) -> void;
 
 } // namespace bubble

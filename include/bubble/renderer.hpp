@@ -42,13 +42,13 @@ public:
 
   static auto set_camera(Camera camera) -> void;
 
-  static auto draw_light(HemisphereLight light) -> void;
+  static auto draw_light(HemisphereLight light, float intensity = 1.0f) -> void;
 
-  static auto draw_light(DirectionalLight light) -> void;
+  static auto draw_light(DirectionalLight light, float intensity = 1.0f) -> void;
 
-  static auto draw_light(PointLight light) -> void;
+  static auto draw_light(PointLight light, float intensity = 1.0f) -> void;
 
-  static auto draw_light(SpotLight light) -> void;
+  static auto draw_light(SpotLight light, float intensity = 1.0f) -> void;
 
   static auto draw_flatcolor(glm::mat4 location, MeshRef mesh, Color color)
       -> void;

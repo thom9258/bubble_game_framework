@@ -89,6 +89,8 @@ target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_23)
 set(COMPILE_AND_EMBED_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/shaders/compile_and_embed.py")
 set(SHADER_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/shaders")
 file(GLOB SHADER_SHARED_FILES CONFIGURE_DEPENDS "${SHADER_INCLUDE_DIR}/*.shared")
+file(GLOB SHADER_UTILITY_FILES CONFIGURE_DEPENDS "${SHADER_INCLUDE_DIR}/*.utility")
+set(SHADER_DEFS_FILE "${CMAKE_CURRENT_SOURCE_DIR}/source/cdefs.h")
 set(GENERATED_SHADERS_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/embedded_shaders")
 file(MAKE_DIRECTORY ${GENERATED_SHADERS_DIR})
 
@@ -97,11 +99,19 @@ function(compile_and_embed_shader SHADER_FILENAME VAR_NAME OUTPUT_HEADER_NAME)
     set(HEADER_FILE "${GENERATED_SHADERS_DIR}/${OUTPUT_HEADER_NAME}")
     
     add_custom_command(
-        OUTPUT ${HEADER_FILE}
-        COMMAND Python3::Interpreter ${COMPILE_AND_EMBED_SCRIPT} 
-                ${GLSLC_EXECUTABLE} ${SHADER_PATH} ${HEADER_FILE} ${VAR_NAME} ${SHADER_INCLUDE_DIR}
-        DEPENDS ${SHADER_PATH} ${COMPILE_AND_EMBED_SCRIPT} ${SHADER_SHARED_FILES}
-        COMMENT "Compiles and bakes GLSL '${SHADER_FILENAME}'"
+        OUTPUT 
+            ${HEADER_FILE}
+        COMMAND 
+            Python3::Interpreter ${COMPILE_AND_EMBED_SCRIPT} 
+            ${GLSLC_EXECUTABLE} ${SHADER_PATH} ${HEADER_FILE} ${VAR_NAME} ${SHADER_INCLUDE_DIR}
+        DEPENDS 
+            ${SHADER_PATH}
+            ${COMPILE_AND_EMBED_SCRIPT}
+            ${SHADER_SHARED_FILES}
+            ${SHADER_UTILITY_FILES}
+            ${SHADER_DEFS_FILE}
+        COMMENT 
+            "Compiles and bakes GLSL '${SHADER_FILENAME}'"
         VERBATIM
     )
 
