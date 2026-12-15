@@ -66,6 +66,7 @@ PUBLIC
 set(SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/source/bubble.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/context.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/source/texture_pipeline.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/renderer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/camera.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/timer.cpp
@@ -123,6 +124,8 @@ compile_and_embed_shader("flatcolor.vert" "flatcolor_vert" "flatcolor_vert.hpp")
 compile_and_embed_shader("flatcolor.frag" "flatcolor_frag" "flatcolor_frag.hpp")
 compile_and_embed_shader("texture.vert" "texture_vert" "texture_vert.hpp")
 compile_and_embed_shader("texture.frag" "texture_frag" "texture_frag.hpp")
+compile_and_embed_shader("texture_cutout.frag" "texture_cutout_frag" "texture_cutout_frag.hpp")
+compile_and_embed_shader("texture_blended.frag" "texture_blended_frag" "texture_blended_frag.hpp")
 compile_and_embed_shader("animation.vert" "animation_vert" "animation_vert.hpp")
 compile_and_embed_shader("animation.frag" "animation_frag" "animation_frag.hpp")
 

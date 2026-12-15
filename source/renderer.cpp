@@ -1,16 +1,20 @@
 #include "renderer.hpp"
-#include "bubble/initialize_config.hpp"
-#include "bubble/renderer.hpp"
+#include <bubble/context.hpp>
+#include <bubble/initialize_config.hpp>
+#include <bubble/renderer.hpp>
+
 #include "context.hpp"
 #include "flat_sorted_set.hpp"
 #include "resources.hpp"
+#include "texture_pipeline.hpp"
 #include "uniform_arena.hpp"
-#include <bubble/context.hpp>
 
 #include "embedded_shaders/animation_frag.hpp"
 #include "embedded_shaders/animation_vert.hpp"
 #include "embedded_shaders/flatcolor_frag.hpp"
 #include "embedded_shaders/flatcolor_vert.hpp"
+#include "embedded_shaders/texture_blended_frag.hpp"
+#include "embedded_shaders/texture_cutout_frag.hpp"
 #include "embedded_shaders/texture_frag.hpp"
 #include "embedded_shaders/texture_vert.hpp"
 
@@ -731,137 +735,6 @@ auto initialize_flatcolor_sets() -> bool {
 }
 
 auto initialize_texture_pipe() -> bool {
-  const auto vertex_module_info =
-      vk::ShaderModuleCreateInfo{}
-          .setFlags(vk::ShaderModuleCreateFlags())
-          .setCode(embedded_shaders::texture_vert::spirv);
-
-  const auto fragment_module_info =
-      vk::ShaderModuleCreateInfo{}
-          .setFlags(vk::ShaderModuleCreateFlags())
-          .setCode(embedded_shaders::texture_frag::spirv);
-
-  auto vertex_module =
-      ContextImpl::device().createShaderModuleUnique(vertex_module_info);
-  auto fragment_module =
-      ContextImpl::device().createShaderModuleUnique(fragment_module_info);
-
-  const auto shaderstage_infos =
-      std::array{vk::PipelineShaderStageCreateInfo{}
-                     .setStage(vk::ShaderStageFlagBits::eVertex)
-                     .setFlags(vk::PipelineShaderStageCreateFlags())
-                     .setModule(vertex_module.get())
-                     .setPName("main"),
-                 vk::PipelineShaderStageCreateInfo{}
-                     .setStage(vk::ShaderStageFlagBits::eFragment)
-                     .setFlags(vk::PipelineShaderStageCreateFlags())
-                     .setModule(fragment_module.get())
-                     .setPName("main")};
-
-  const auto dynamic_states =
-      std::array{vk::DynamicState::eViewport, vk::DynamicState::eScissor};
-
-  const auto dynamic_state_info =
-      vk::PipelineDynamicStateCreateInfo{}.setDynamicStates(dynamic_states);
-
-  const auto vertex_bindings =
-      std::array{vk::VertexInputBindingDescription{}
-                     .setBinding(0)
-                     .setStride(sizeof(Vertex))
-                     .setInputRate(vk::VertexInputRate::eVertex)};
-
-  const auto vertex_attributes =
-      std::array{vk::VertexInputAttributeDescription{}
-                     .setBinding(0)
-                     .setLocation(0)
-                     .setFormat(vk::Format::eR32G32B32Sfloat)
-                     .setOffset(offsetof(Vertex, position)),
-                 vk::VertexInputAttributeDescription{}
-                     .setBinding(0)
-                     .setLocation(1)
-                     .setFormat(vk::Format::eR32G32B32Sfloat)
-                     .setOffset(offsetof(Vertex, normal)),
-                 vk::VertexInputAttributeDescription{}
-                     .setBinding(0)
-                     .setLocation(2)
-                     .setFormat(vk::Format::eR32G32Sfloat)
-                     .setOffset(offsetof(Vertex, texture_coordinate))};
-
-  const auto vertex_input_state_info =
-      vk::PipelineVertexInputStateCreateInfo{}
-          .setFlags(vk::PipelineVertexInputStateCreateFlags())
-          .setVertexBindingDescriptions(vertex_bindings)
-          .setVertexAttributeDescriptions(vertex_attributes);
-
-  const auto input_assembly_state_info =
-      vk::PipelineInputAssemblyStateCreateInfo{}
-          .setFlags(vk::PipelineInputAssemblyStateCreateFlags())
-          .setPrimitiveRestartEnable(vk::False)
-          .setTopology(vk::PrimitiveTopology::eTriangleList);
-
-  const auto initial_viewport =
-      vk::Viewport{}
-          .setX(0.0f)
-          .setY(0.0f)
-          .setWidth(static_cast<float>(
-              RendererImpl::instance().mainpass.extent.width))
-          .setHeight(static_cast<float>(
-              RendererImpl::instance().mainpass.extent.height))
-          .setMinDepth(0.0f)
-          .setMaxDepth(1.0f);
-
-  const auto initial_scissor =
-      vk::Rect2D{}.setOffset(vk::Offset2D{}.setX(0.0f).setY(0.0f));
-
-  const auto viewport_state_info =
-      vk::PipelineViewportStateCreateInfo{}
-          .setFlags(vk::PipelineViewportStateCreateFlags())
-          .setViewports(initial_viewport)
-          .setScissors(initial_scissor);
-
-  const auto rasterization_state_info =
-      vk::PipelineRasterizationStateCreateInfo{}
-          .setFlags(vk::PipelineRasterizationStateCreateFlags())
-          .setDepthClampEnable(false)
-          .setRasterizerDiscardEnable(false)
-          .setPolygonMode(vk::PolygonMode::eFill)
-          .setCullMode(vk::CullModeFlagBits::eBack)
-          .setFrontFace(vk::FrontFace::eCounterClockwise)
-          .setDepthBiasEnable(false)
-          .setDepthBiasConstantFactor(0.0f)
-          .setDepthBiasClamp(0.0f)
-          .setDepthBiasSlopeFactor(0.0f)
-          .setLineWidth(1.0f);
-
-  auto multisample_state_info =
-      vk::PipelineMultisampleStateCreateInfo{}
-          .setFlags(vk::PipelineMultisampleStateCreateFlags())
-          .setSampleShadingEnable(false)
-          .setRasterizationSamples(vk::SampleCountFlagBits::e1);
-
-  const auto color_component_flags =
-      vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-      vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
-
-  auto color_blend_attachment_state =
-      vk::PipelineColorBlendAttachmentState{}
-          .setBlendEnable(false)
-          .setSrcColorBlendFactor(vk::BlendFactor::eOne)
-          .setDstColorBlendFactor(vk::BlendFactor::eZero)
-          .setColorBlendOp(vk::BlendOp::eAdd)
-          .setSrcAlphaBlendFactor(vk::BlendFactor::eOne)
-          .setDstAlphaBlendFactor(vk::BlendFactor::eZero)
-          .setAlphaBlendOp(vk::BlendOp::eAdd)
-          .setColorWriteMask(color_component_flags);
-
-  auto color_blend_state_info =
-      vk::PipelineColorBlendStateCreateInfo{}
-          .setFlags(vk::PipelineColorBlendStateCreateFlags())
-          .setLogicOpEnable(false)
-          .setLogicOp(vk::LogicOp::eNoOp)
-          .setAttachments(color_blend_attachment_state)
-          .setBlendConstants({1.0f, 1.0f, 1.0f, 1.0f});
-
   const auto modelinfo_bindings = std::array{
       vk::DescriptorSetLayoutBinding{}
           .setStageFlags(vk::ShaderStageFlagBits::eVertex |
@@ -908,40 +781,102 @@ auto initialize_texture_pipe() -> bool {
   RendererImpl::instance().pipe.texture.layout =
       ContextImpl::device().createPipelineLayoutUnique(layout_info, nullptr);
 
-  auto depth_stencil_state_info = vk::PipelineDepthStencilStateCreateInfo{}
-                                      .setDepthTestEnable(true)
-                                      .setDepthWriteEnable(true)
-                                      .setDepthCompareOp(vk::CompareOp::eLess)
-                                      .setDepthBoundsTestEnable(false)
-                                      .setMinDepthBounds(0.0f)
-                                      .setMaxDepthBounds(1.0f)
-                                      .setStencilTestEnable(false);
+  {
+    auto create_info = TexturePipelineCreateInfo{};
+    create_info.vertex_spirv = embedded_shaders::texture_vert::spirv;
+    create_info.fragment_spirv = embedded_shaders::texture_frag::spirv;
+    create_info.pipeline_layout =
+        RendererImpl::instance().pipe.texture.layout.get();
+    create_info.renderpass = RendererImpl::instance().mainpass.renderpass.get();
+    create_info.cull_mode_flags = vk::CullModeFlagBits::eBack;
+    create_info.depth_write = true;
+    create_info.blend = vk::PipelineColorBlendAttachmentState{}
+                            .setBlendEnable(false)
+                            .setSrcColorBlendFactor(vk::BlendFactor::eOne)
+                            .setDstColorBlendFactor(vk::BlendFactor::eZero)
+                            .setColorBlendOp(vk::BlendOp::eAdd)
+                            .setSrcAlphaBlendFactor(vk::BlendFactor::eOne)
+                            .setDstAlphaBlendFactor(vk::BlendFactor::eZero)
+                            .setAlphaBlendOp(vk::BlendOp::eAdd)
+                            .setColorWriteMask(vk::ColorComponentFlagBits::eR |
+                                               vk::ColorComponentFlagBits::eG |
+                                               vk::ColorComponentFlagBits::eB |
+                                               vk::ColorComponentFlagBits::eA);
 
-  auto pipeline_info =
-      vk::GraphicsPipelineCreateInfo{}
-          .setFlags(vk::PipelineCreateFlags())
-          .setStages(shaderstage_infos)
-          .setPVertexInputState(&vertex_input_state_info)
-          .setPInputAssemblyState(&input_assembly_state_info)
-          .setPTessellationState(nullptr)
-          .setPViewportState(&viewport_state_info)
-          .setPRasterizationState(&rasterization_state_info)
-          .setPMultisampleState(&multisample_state_info)
-          .setPDepthStencilState(&depth_stencil_state_info)
-          .setPColorBlendState(&color_blend_state_info)
-          .setPDynamicState(&dynamic_state_info)
-          .setLayout(RendererImpl::instance().pipe.texture.layout.get())
-          .setRenderPass(RendererImpl::instance().mainpass.renderpass.get());
+    auto pipeline = create_texture_pipeline(create_info);
+    if (!pipeline.has_value()) {
+      LOG_ERROR("Could not create opaque pipeline");
+      return false;
+    }
 
-  auto result = ContextImpl::device().createGraphicsPipelineUnique(
-      nullptr, pipeline_info);
-
-  if (result.result != vk::Result::eSuccess) {
-    LOG_ERROR("Could not create graphics pipeline");
-    return false;
+    RendererImpl::instance().pipe.texture.pipeline =
+        std::move(pipeline.value());
   }
 
-  RendererImpl::instance().pipe.texture.pipeline = std::move(result.value);
+  {
+    auto create_info = TexturePipelineCreateInfo{};
+    create_info.vertex_spirv = embedded_shaders::texture_vert::spirv;
+    create_info.fragment_spirv = embedded_shaders::texture_cutout_frag::spirv;
+    create_info.pipeline_layout =
+        RendererImpl::instance().pipe.texture.layout.get();
+    create_info.renderpass = RendererImpl::instance().mainpass.renderpass.get();
+    create_info.cull_mode_flags = vk::CullModeFlagBits::eNone;
+    create_info.depth_write = true;
+    create_info.blend = vk::PipelineColorBlendAttachmentState{}
+                            .setBlendEnable(false)
+                            .setSrcColorBlendFactor(vk::BlendFactor::eOne)
+                            .setDstColorBlendFactor(vk::BlendFactor::eZero)
+                            .setColorBlendOp(vk::BlendOp::eAdd)
+                            .setSrcAlphaBlendFactor(vk::BlendFactor::eOne)
+                            .setDstAlphaBlendFactor(vk::BlendFactor::eZero)
+                            .setAlphaBlendOp(vk::BlendOp::eAdd)
+                            .setColorWriteMask(vk::ColorComponentFlagBits::eR |
+                                               vk::ColorComponentFlagBits::eG |
+                                               vk::ColorComponentFlagBits::eB |
+                                               vk::ColorComponentFlagBits::eA);
+
+    auto pipeline = create_texture_pipeline(create_info);
+    if (!pipeline.has_value()) {
+      LOG_ERROR("Could not create cutout pipeline");
+      return false;
+    }
+
+    RendererImpl::instance().pipe.texture.cutout_pipeline =
+        std::move(pipeline.value());
+  }
+
+  {
+    auto create_info = TexturePipelineCreateInfo{};
+    create_info.vertex_spirv = embedded_shaders::texture_vert::spirv;
+    create_info.fragment_spirv = embedded_shaders::texture_blended_frag::spirv;
+    create_info.pipeline_layout =
+        RendererImpl::instance().pipe.texture.layout.get();
+    create_info.renderpass = RendererImpl::instance().mainpass.renderpass.get();
+    create_info.cull_mode_flags = vk::CullModeFlagBits::eNone;
+    create_info.depth_write = false;
+    create_info.blend =
+        vk::PipelineColorBlendAttachmentState{}
+            .setBlendEnable(true)
+            .setSrcColorBlendFactor(vk::BlendFactor::eSrcAlpha)
+            .setDstColorBlendFactor(vk::BlendFactor::eOneMinusSrcAlpha)
+            .setColorBlendOp(vk::BlendOp::eAdd)
+            .setSrcAlphaBlendFactor(vk::BlendFactor::eOne)
+            .setDstAlphaBlendFactor(vk::BlendFactor::eOneMinusSrcAlpha)
+            .setAlphaBlendOp(vk::BlendOp::eAdd)
+            .setColorWriteMask(vk::ColorComponentFlagBits::eR |
+                               vk::ColorComponentFlagBits::eG |
+                               vk::ColorComponentFlagBits::eB);
+
+    auto pipeline = create_texture_pipeline(create_info);
+    if (!pipeline.has_value()) {
+      LOG_ERROR("Could not create blended pipeline");
+      return false;
+    }
+
+    RendererImpl::instance().pipe.texture.blended_pipeline =
+        std::move(pipeline.value());
+  }
+
   return true;
 }
 

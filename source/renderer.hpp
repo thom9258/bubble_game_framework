@@ -209,6 +209,8 @@ public:
     struct {
       vk::UniquePipelineLayout layout;
       vk::UniquePipeline pipeline;
+      vk::UniquePipeline cutout_pipeline;
+      vk::UniquePipeline blended_pipeline;
       vk::UniqueDescriptorSetLayout modelinfo_layout;
       vk::UniqueDescriptorSetLayout diffuse_layout;
       std::vector<vk::DescriptorSet> modelinfo_sets;
