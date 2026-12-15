@@ -1,29 +1,14 @@
 #pragma once
 
+#include <bubble/color.hpp>
+
 #include <cstdint>
-#include <vector>
-#include <string>
-#include <filesystem>
 #include <expected>
+#include <filesystem>
+#include <string>
+#include <vector>
 
 namespace bubble {
-
-struct Color {
-  std::uint8_t r;
-  std::uint8_t g;
-  std::uint8_t b;
-  std::uint8_t a;
-};
-
-namespace color {
-inline constexpr const auto red = Color{255, 0, 0, 255};
-inline constexpr const auto green = Color{0, 255, 0, 255};
-inline constexpr const auto blue = Color{0, 0, 255, 255};
-inline constexpr const auto black = Color{0, 0, 0, 255};
-inline constexpr const auto white = Color{255, 255, 255, 255};
-inline constexpr const auto ugly_pink = Color{254, 1, 177, 255};
-inline constexpr const auto pleasant_blue = Color{56, 147, 193, 255};
-} // namespace color
 
 class Bitmap {
 public:
@@ -42,6 +27,7 @@ private:
   std::vector<Color> _pixels;
 };
 
-auto load_bitmap(std::filesystem::path path) -> std::expected<Bitmap, std::string>;
+auto load_bitmap(std::filesystem::path path)
+    -> std::expected<Bitmap, std::string>;
 
 } // namespace bubble

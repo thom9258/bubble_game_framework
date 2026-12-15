@@ -40,4 +40,19 @@ vec4 ps1_posterize(vec4 colour)
 	return vec4(colour_out,1.0);
 }
 
+struct Ps1Fog {
+  vec3 color;
+  float start;
+  float end;
+  float max_density;
+};
+
+vec4 ps1_fog(Ps1Fog fog, vec4 color, float depth)
+{
+  const float range = max(fog.end - fog.start, 1e-4);
+  const float density = clamp((depth - fog.start) / range, 0.0, 1.0);
+  return vec4(mix(color.rgb, fog.color, min(density, fog.max_density)), color.a);
+}
+	
+
 #endif // PS1_UTILITY

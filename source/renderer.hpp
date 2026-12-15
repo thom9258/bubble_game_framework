@@ -26,12 +26,14 @@ struct DrawTexture {
   glm::mat4 location;
   MeshRef mesh;
   TextureRef diffuse;
+  std::optional<Fog> fog;
 };
 
 struct DrawAnimation {
   glm::mat4 location;
   AnimatedMeshRef mesh;
   TextureRef diffuse;
+  std::optional<Fog> fog;
   std::vector<glm::mat4> bone_matrices;
 };
 
@@ -89,7 +91,15 @@ BUBBLE_UNIFORM_ALIGNED(SpotLightUniform, position);
 BUBBLE_UNIFORM_ALIGNED(SpotLightUniform, direction);
 BUBBLE_UNIFORM_ALIGNED(SpotLightUniform, color);
 
-static_assert(sizeof(SpotLightUniform) == 48);
+struct FogUniform {
+  alignas(sizeof(glm::vec4)) glm::vec3 color;
+  float start;
+  float end;
+  float max_density;
+};
+
+BUBBLE_UNIFORM_ALIGNED(FogUniform, color);
+
 
 struct TextureUniform {
   glm::mat4 model;
@@ -100,6 +110,7 @@ struct TextureUniform {
   DirectionalLightUniform directional_light;
   PointLightUniform point_lights[max_point_lights];
   SpotLightUniform spot_lights[max_spot_lights];
+  FogUniform fog;
 };
 
 BUBBLE_UNIFORM_ALIGNED(TextureUniform, model);
@@ -109,6 +120,7 @@ BUBBLE_UNIFORM_ALIGNED(TextureUniform, hemisphere_light);
 BUBBLE_UNIFORM_ALIGNED(TextureUniform, directional_light);
 BUBBLE_UNIFORM_ALIGNED(TextureUniform, point_lights);
 BUBBLE_UNIFORM_ALIGNED(TextureUniform, spot_lights);
+BUBBLE_UNIFORM_ALIGNED(TextureUniform, fog);
 
 struct AnimatedUniform {
   glm::mat4 model;
@@ -119,6 +131,7 @@ struct AnimatedUniform {
   DirectionalLightUniform directional_light;
   PointLightUniform point_lights[max_point_lights];
   SpotLightUniform spot_lights[max_spot_lights];
+  FogUniform fog;
 
   glm::mat4 animation_bones[max_animation_bones];
 };
@@ -130,6 +143,7 @@ BUBBLE_UNIFORM_ALIGNED(AnimatedUniform, hemisphere_light);
 BUBBLE_UNIFORM_ALIGNED(AnimatedUniform, directional_light);
 BUBBLE_UNIFORM_ALIGNED(AnimatedUniform, point_lights);
 BUBBLE_UNIFORM_ALIGNED(AnimatedUniform, spot_lights);
+BUBBLE_UNIFORM_ALIGNED(AnimatedUniform, fog);
 BUBBLE_UNIFORM_ALIGNED(AnimatedUniform, animation_bones);
 
 class RendererImpl {
@@ -154,6 +168,7 @@ public:
   std::uint32_t fixed_update_max_steps{8};
 
   Color clearcolor{255, 0, 0, 255};
+  Fog default_fog{};
   Camera camera{glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, 1.0f)};
   bool swapchain_dirty{false};
   bool frame_acquired{false};

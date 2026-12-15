@@ -31,5 +31,6 @@ void main() {
 
     light = min(light, vec3(2.0));
     const vec4 albedo = texture(diffuse, in_texcoord);
-    out_color = vec4(albedo.rgb * light, albedo.a);
+    const vec4 color = vec4(albedo.rgb * light, albedo.a);
+    out_color = ps1_fog(info.fog, color, 1.0 / gl_FragCoord.w);
 }

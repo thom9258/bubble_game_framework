@@ -46,6 +46,13 @@ int main(int argc, char **argv) {
 
   bubble::Renderer::set_clearcolor(bubble::color::pleasant_blue);
 
+  auto fog = bubble::Fog{};
+  fog.color = bubble::color::black;
+  fog.start = 2.0f;
+  fog.end = 20.0f;
+  fog.max_density = 0.9f;
+  bubble::Renderer::set_default_fog(fog);
+
   auto fox = bubble::load_model(
       "/home/th/Assets/glTF-Sample-Models/2.0/Fox/glTF-Binary/Fox.glb");
   if (!fox) {

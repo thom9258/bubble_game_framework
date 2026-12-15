@@ -71,6 +71,17 @@ auto to_uniform(SpotLight l) -> SpotLightUniform {
   return u;
 }
 
+auto to_uniform(Fog f) -> FogUniform {
+  auto o = FogUniform{};
+  o.color[0] = f.color.r / 255.0f;
+  o.color[1] = f.color.g / 255.0f;
+  o.color[2] = f.color.b / 255.0f;
+  o.start = f.start;
+  o.end = f.end;
+  o.max_density = f.max_density;
+  return o;
+}
+
 } // namespace
 
 static std::unique_ptr<RendererImpl> g_instance{nullptr};
@@ -1857,6 +1868,9 @@ auto RendererImpl::end_frame() -> void {
           uniform.spot_lights[i] = to_uniform(spot_lights[i]);
         }
 
+        uniform.fog = to_uniform(
+            command.fog.value_or(RendererImpl::instance().default_fog));
+
         auto allocation =
             RendererImpl::instance()
                 .uniform_arenas[RendererImpl::instance().flightframe]
@@ -2036,6 +2050,9 @@ auto RendererImpl::end_frame() -> void {
         for (std::size_t i = 0; i < spot_lights_size; i++) {
           uniform.spot_lights[i] = to_uniform(spot_lights[i]);
         }
+
+        uniform.fog = to_uniform(
+            command.fog.value_or(RendererImpl::instance().default_fog));
 
         auto allocation =
             RendererImpl::instance()
@@ -2274,7 +2291,7 @@ auto Renderer::draw_textured(glm::mat4 location, MeshRef mesh,
                              TextureRef texture) -> void {
   RendererImpl::instance()
       .frames[RendererImpl::instance().flightframe]
-      .drawtexture.emplace_back(location, mesh, texture);
+      .drawtexture.emplace_back(location, mesh, texture, std::nullopt);
 }
 
 auto Renderer::draw_animated(glm::mat4 location, AnimatedMeshRef mesh,
@@ -2282,7 +2299,24 @@ auto Renderer::draw_animated(glm::mat4 location, AnimatedMeshRef mesh,
                              std::span<const glm::mat4> bone_matrices) -> void {
   RendererImpl::instance()
       .frames[RendererImpl::instance().flightframe]
-      .drawanimation.emplace_back(location, mesh, texture,
+      .drawanimation.emplace_back(location, mesh, texture, std::nullopt,
+                                  bone_matrices |
+                                      std::ranges::to<std::vector>());
+}
+
+auto Renderer::draw_textured(glm::mat4 location, MeshRef mesh,
+                             TextureRef texture, Fog fog) -> void {
+  RendererImpl::instance()
+      .frames[RendererImpl::instance().flightframe]
+      .drawtexture.emplace_back(location, mesh, texture, fog);
+}
+
+auto Renderer::draw_animated(glm::mat4 location, AnimatedMeshRef mesh,
+                             TextureRef texture, Fog fog,
+                             std::span<const glm::mat4> bone_matrices) -> void {
+  RendererImpl::instance()
+      .frames[RendererImpl::instance().flightframe]
+      .drawanimation.emplace_back(location, mesh, texture, fog,
                                   bone_matrices |
                                       std::ranges::to<std::vector>());
 }
@@ -2321,6 +2355,10 @@ auto Renderer::draw_light(SpotLight light, float intensity) -> void {
 
   lights.push_back(light);
   lights.back().intensity *= intensity;
+}
+
+auto Renderer::set_default_fog(Fog fog) -> void {
+  RendererImpl::instance().default_fog = fog;
 }
 
 } // namespace bubble

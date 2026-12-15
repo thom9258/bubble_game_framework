@@ -1,5 +1,6 @@
 #include "lights.utility"
 #include "../source/cdefs.h"
+#include "ps1.utility"
 
 struct Info
 {
@@ -10,4 +11,5 @@ struct Info
     DirectionalLight directional_light;
     PointLight point_lights[BUBBLE_MAX_POINTLIGHTS];
     SpotLight spot_lights[BUBBLE_MAX_SPOTLIGHTS];
+    Ps1Fog fog;
 };
