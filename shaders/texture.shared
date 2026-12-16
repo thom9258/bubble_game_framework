@@ -12,4 +12,9 @@ struct Info
     PointLight point_lights[BUBBLE_MAX_POINTLIGHTS];
     SpotLight spot_lights[BUBBLE_MAX_SPOTLIGHTS];
     Ps1Fog fog;
+    vec4 tint;
+    vec2 uv_offset;
+    vec2 uv_scale;
+    float alpha_cutoff;
+    uint unlit;
 };

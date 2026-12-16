@@ -32,6 +32,13 @@ namespace bubble {
 
 namespace {
 
+auto to_vec4(Color color) -> glm::vec4 {
+  return glm::vec4{static_cast<float>(color.r) / 255.0f,
+                   static_cast<float>(color.g) / 255.0f,
+                   static_cast<float>(color.b) / 255.0f,
+                   static_cast<float>(color.a) / 255.0f};
+}
+
 auto to_uniform(HemisphereLight l) -> HemisphereLightUniform {
   auto u = HemisphereLightUniform{};
   u.color[0] = l.color.r / 255.0f;
@@ -76,14 +83,14 @@ auto to_uniform(SpotLight l) -> SpotLightUniform {
 }
 
 auto to_uniform(Fog f) -> FogUniform {
-  auto o = FogUniform{};
-  o.color[0] = f.color.r / 255.0f;
-  o.color[1] = f.color.g / 255.0f;
-  o.color[2] = f.color.b / 255.0f;
-  o.start = f.start;
-  o.end = f.end;
-  o.max_density = f.max_density;
-  return o;
+  auto u = FogUniform{};
+  u.color[0] = f.color.r / 255.0f;
+  u.color[1] = f.color.g / 255.0f;
+  u.color[2] = f.color.b / 255.0f;
+  u.start = f.start;
+  u.end = f.end;
+  u.max_density = f.max_density;
+  return u;
 }
 
 } // namespace
@@ -1627,7 +1634,9 @@ auto RendererImpl::end_frame() -> void {
         flatcoloruniform.color =
             glm::vec3{static_cast<float>(command.color.r) / 255,
                       static_cast<float>(command.color.g) / 255,
-                      static_cast<float>(command.color.b) / 255};
+                      static_cast<float>(command.color.b) / 255} *
+            glm::vec3(to_vec4(command.options.tint));
+
         flatcoloruniform.projection = projection_matrix();
 
         auto allocation =
@@ -1804,7 +1813,12 @@ auto RendererImpl::end_frame() -> void {
         }
 
         uniform.fog = to_uniform(
-            command.fog.value_or(RendererImpl::instance().default_fog));
+            command.options.fog.value_or(RendererImpl::instance().default_fog));
+
+        uniform.alpha_cutoff = command.options.alpha_cutoff;
+        uniform.tint = to_vec4(command.options.tint);
+        uniform.uv_offset = command.options.uv_offset;
+        uniform.uv_scale = command.options.uv_scale;
 
         auto allocation =
             RendererImpl::instance()
@@ -1987,7 +2001,12 @@ auto RendererImpl::end_frame() -> void {
         }
 
         uniform.fog = to_uniform(
-            command.fog.value_or(RendererImpl::instance().default_fog));
+            command.options.fog.value_or(RendererImpl::instance().default_fog));
+
+        uniform.alpha_cutoff = command.options.alpha_cutoff;
+        uniform.tint = to_vec4(command.options.tint);
+        uniform.uv_offset = command.options.uv_offset;
+        uniform.uv_scale = command.options.uv_scale;
 
         auto allocation =
             RendererImpl::instance()
@@ -2215,45 +2234,29 @@ auto Renderer::set_camera(Camera camera) -> void {
   RendererImpl::instance().camera = camera;
 }
 
-auto Renderer::draw_flatcolor(glm::mat4 location, MeshRef mesh, Color color)
-    -> void {
+auto Renderer::draw_flatcolor(glm::mat4 location, MeshRef mesh, Color color,
+                              DrawOptions options) -> void {
   RendererImpl::instance()
       .frames[RendererImpl::instance().flightframe]
-      .drawflatcolor.emplace_back(location, mesh, color);
+      .drawflatcolor.emplace_back(location, mesh, color, options);
 }
 
 auto Renderer::draw_textured(glm::mat4 location, MeshRef mesh,
-                             TextureRef texture) -> void {
+                             TextureRef texture, DrawOptions options) -> void {
   RendererImpl::instance()
       .frames[RendererImpl::instance().flightframe]
-      .drawtexture.emplace_back(location, mesh, texture, std::nullopt);
+      .drawtexture.emplace_back(location, mesh, texture, options);
 }
 
 auto Renderer::draw_animated(glm::mat4 location, AnimatedMeshRef mesh,
                              TextureRef texture,
-                             std::span<const glm::mat4> bone_matrices) -> void {
+                             std::span<const glm::mat4> bone_matrices,
+                             DrawOptions options) -> void {
   RendererImpl::instance()
       .frames[RendererImpl::instance().flightframe]
-      .drawanimation.emplace_back(location, mesh, texture, std::nullopt,
-                                  bone_matrices |
-                                      std::ranges::to<std::vector>());
-}
-
-auto Renderer::draw_textured(glm::mat4 location, MeshRef mesh,
-                             TextureRef texture, Fog fog) -> void {
-  RendererImpl::instance()
-      .frames[RendererImpl::instance().flightframe]
-      .drawtexture.emplace_back(location, mesh, texture, fog);
-}
-
-auto Renderer::draw_animated(glm::mat4 location, AnimatedMeshRef mesh,
-                             TextureRef texture, Fog fog,
-                             std::span<const glm::mat4> bone_matrices) -> void {
-  RendererImpl::instance()
-      .frames[RendererImpl::instance().flightframe]
-      .drawanimation.emplace_back(location, mesh, texture, fog,
-                                  bone_matrices |
-                                      std::ranges::to<std::vector>());
+      .drawanimation.emplace_back(
+          location, mesh, texture,
+          bone_matrices | std::ranges::to<std::vector>(), options);
 }
 
 auto Renderer::draw_light(HemisphereLight light, float intensity) -> void {

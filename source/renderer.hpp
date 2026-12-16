@@ -20,21 +20,22 @@ struct DrawFlatColor {
   glm::mat4 location;
   MeshRef mesh;
   Color color;
+  DrawOptions options;
 };
 
 struct DrawTexture {
   glm::mat4 location;
   MeshRef mesh;
   TextureRef diffuse;
-  std::optional<Fog> fog;
+  DrawOptions options;
 };
 
 struct DrawAnimation {
   glm::mat4 location;
   AnimatedMeshRef mesh;
   TextureRef diffuse;
-  std::optional<Fog> fog;
   std::vector<glm::mat4> bone_matrices;
+  DrawOptions options;
 };
 
 #define BUBBLE_UNIFORM_ALIGNED(S, M)                                           \
@@ -42,10 +43,10 @@ struct DrawAnimation {
                 #S "::" #M " must start on a 16-byte boundary")
 
 struct FlatColorUniform {
-  glm::mat4 model;
-  glm::mat4 view;
-  glm::mat4 projection;
-  alignas(sizeof(glm::vec4)) glm::vec3 color;
+  alignas(16) glm::mat4 model;
+  alignas(16) glm::mat4 view;
+  alignas(16) glm::mat4 projection;
+  alignas(16) glm::vec3 color;
 };
 
 BUBBLE_UNIFORM_ALIGNED(FlatColorUniform, model);
@@ -54,8 +55,8 @@ BUBBLE_UNIFORM_ALIGNED(FlatColorUniform, projection);
 BUBBLE_UNIFORM_ALIGNED(FlatColorUniform, color);
 
 struct HemisphereLightUniform {
-  alignas(sizeof(glm::vec4)) glm::vec3 color;
-  alignas(sizeof(glm::vec4)) glm::vec3 sky;
+  alignas(16) glm::vec3 color;
+  alignas(16) glm::vec3 sky;
   float intensity;
 };
 
@@ -63,8 +64,8 @@ BUBBLE_UNIFORM_ALIGNED(HemisphereLightUniform, color);
 BUBBLE_UNIFORM_ALIGNED(HemisphereLightUniform, sky);
 
 struct DirectionalLightUniform {
-  alignas(sizeof(glm::vec4)) glm::vec3 direction;
-  alignas(sizeof(glm::vec4)) glm::vec3 color;
+  alignas(16) glm::vec3 direction;
+  alignas(16) glm::vec3 color;
   float intensity;
 };
 
@@ -72,19 +73,19 @@ BUBBLE_UNIFORM_ALIGNED(DirectionalLightUniform, direction);
 BUBBLE_UNIFORM_ALIGNED(DirectionalLightUniform, color);
 
 struct PointLightUniform {
-  alignas(sizeof(glm::vec4)) glm::vec3 position;
-  alignas(sizeof(glm::vec4)) glm::vec3 color;
+  alignas(16) glm::vec3 position;
+  alignas(16) glm::vec3 color;
   float intensity;
 };
 BUBBLE_UNIFORM_ALIGNED(PointLightUniform, position);
 BUBBLE_UNIFORM_ALIGNED(PointLightUniform, color);
 
 struct SpotLightUniform {
-  alignas(sizeof(glm::vec4)) glm::vec3 position;
+  alignas(16) glm::vec3 position;
   float intensity;
-  alignas(sizeof(glm::vec4)) glm::vec3 direction;
+  alignas(16) glm::vec3 direction;
   float cos_inner;
-  alignas(sizeof(glm::vec4)) glm::vec3 color;
+  alignas(16) glm::vec3 color;
   float cos_outer;
 };
 BUBBLE_UNIFORM_ALIGNED(SpotLightUniform, position);
@@ -92,7 +93,7 @@ BUBBLE_UNIFORM_ALIGNED(SpotLightUniform, direction);
 BUBBLE_UNIFORM_ALIGNED(SpotLightUniform, color);
 
 struct FogUniform {
-  alignas(sizeof(glm::vec4)) glm::vec3 color;
+  alignas(16) glm::vec3 color;
   float start;
   float end;
   float max_density;
@@ -100,17 +101,22 @@ struct FogUniform {
 
 BUBBLE_UNIFORM_ALIGNED(FogUniform, color);
 
-
 struct TextureUniform {
-  glm::mat4 model;
-  glm::mat4 view;
-  glm::mat4 projection;
+  alignas(16) glm::mat4 model;
+  alignas(16) glm::mat4 view;
+  alignas(16) glm::mat4 projection;
 
   HemisphereLightUniform hemisphere_light;
   DirectionalLightUniform directional_light;
   PointLightUniform point_lights[max_point_lights];
   SpotLightUniform spot_lights[max_spot_lights];
+
   FogUniform fog;
+  alignas(16) glm::vec4 tint;
+  alignas(8) glm::vec2 uv_offset;
+  alignas(8) glm::vec2 uv_scale;
+  float alpha_cutoff;
+  std::uint32_t unlit;
 };
 
 BUBBLE_UNIFORM_ALIGNED(TextureUniform, model);
@@ -121,19 +127,27 @@ BUBBLE_UNIFORM_ALIGNED(TextureUniform, directional_light);
 BUBBLE_UNIFORM_ALIGNED(TextureUniform, point_lights);
 BUBBLE_UNIFORM_ALIGNED(TextureUniform, spot_lights);
 BUBBLE_UNIFORM_ALIGNED(TextureUniform, fog);
+BUBBLE_UNIFORM_ALIGNED(TextureUniform, uv_offset);
+BUBBLE_UNIFORM_ALIGNED(TextureUniform, alpha_cutoff);
 
 struct AnimatedUniform {
-  glm::mat4 model;
-  glm::mat4 view;
-  glm::mat4 projection;
+  alignas(16) glm::mat4 model;
+  alignas(16) glm::mat4 view;
+  alignas(16) glm::mat4 projection;
 
   HemisphereLightUniform hemisphere_light;
   DirectionalLightUniform directional_light;
   PointLightUniform point_lights[max_point_lights];
   SpotLightUniform spot_lights[max_spot_lights];
-  FogUniform fog;
 
-  glm::mat4 animation_bones[max_animation_bones];
+  FogUniform fog;
+  alignas(16) glm::vec4 tint;
+  alignas(8) glm::vec2 uv_offset;
+  alignas(8) glm::vec2 uv_scale;
+  float alpha_cutoff;
+  std::uint32_t unlit;
+
+  alignas(16) glm::mat4 animation_bones[max_animation_bones];
 };
 
 BUBBLE_UNIFORM_ALIGNED(AnimatedUniform, model);
@@ -144,6 +158,8 @@ BUBBLE_UNIFORM_ALIGNED(AnimatedUniform, directional_light);
 BUBBLE_UNIFORM_ALIGNED(AnimatedUniform, point_lights);
 BUBBLE_UNIFORM_ALIGNED(AnimatedUniform, spot_lights);
 BUBBLE_UNIFORM_ALIGNED(AnimatedUniform, fog);
+BUBBLE_UNIFORM_ALIGNED(AnimatedUniform, uv_offset);
+BUBBLE_UNIFORM_ALIGNED(AnimatedUniform, alpha_cutoff);
 BUBBLE_UNIFORM_ALIGNED(AnimatedUniform, animation_bones);
 
 class RendererImpl {

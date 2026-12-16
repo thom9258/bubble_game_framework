@@ -28,7 +28,7 @@ void main() {
     const vec4 world_position = info.model * skin * vec4(in_position, 1.0);
     gl_Position = info.projection * info.view * world_position;
 
-    out_texcoord = in_texcoord;
+    out_texcoord = in_texcoord * info.uv_scale + info.uv_offset;
     out_normal = mat3(transpose(inverse(info.model * skin))) * in_normal; // normalize in frag
     out_world_position = vec3(world_position);
 }

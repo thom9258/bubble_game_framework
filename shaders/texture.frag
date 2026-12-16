@@ -18,19 +18,16 @@ uniform sampler2D diffuse;
 
 void main() {
     const vec3 normal = normalize(in_normal);
-    vec3 light = hemisphere_light(info.hemisphere_light, normal);
-    light += directional_light(info.directional_light, normal);
 
-    for (int i = 0; i < BUBBLE_MAX_POINTLIGHTS; i++) {
-        light += point_light(info.point_lights[i], normal, in_world_position);
-    }
-
-    for (int i = 0; i < BUBBLE_MAX_SPOTLIGHTS; i++) {
-        light += spot_light(info.spot_lights[i], normal, in_world_position);
-    }
+    vec3 light = total_light(in_world_position,
+            normal,
+            info.hemisphere_light,
+            info.directional_light,
+            info.point_lights,
+            info.spot_lights);
 
     light = min(light, vec3(2.0));
-    const vec4 albedo = texture(diffuse, in_texcoord);
+    const vec4 albedo = texture(diffuse, in_texcoord) * info.tint;
     const vec4 color = vec4(albedo.rgb * light, albedo.a);
     out_color = ps1_fog(info.fog, color, 1.0 / gl_FragCoord.w);
 }

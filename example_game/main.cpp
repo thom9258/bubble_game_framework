@@ -84,20 +84,46 @@ int main(int argc, char **argv) {
     return 1;
   }
 
-  auto camera =
-      bubble::Camera(glm::vec3(0.0f, 0.0f, -3.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+  auto tree_scene = bubble::load_gltf_scene(
+      "/home/th/Assets/tree_pack_1.1/models/tree07.glb");
+  if (!tree_scene) {
+    std::println("Tree scene load error: '{}'", tree_scene.error());
+    return 1;
+  }
+
+  auto tree_bitmap =
+      bubble::load_bitmap("/home/th/Assets/tree_pack_1.1/textures/tree07.png");
+  if (!tree_bitmap) {
+    std::println("Tree bitmap load error: '{}'", tree_bitmap.error());
+    return 1;
+  }
+
+  tree_scene->bitmaps.push_back(std::move(*tree_bitmap));
+  const auto tree_bitmap_index = tree_scene->bitmaps.size() - 1;
+  for (auto &mat : tree_scene->materials) {
+    mat.diffuse = tree_bitmap_index;
+    mat.alpha_mode = bubble::GltfAlphaMode::Mask;
+    mat.is_double_sided = true;
+  }
+
+  auto tree_tree = bubble::create_model_tree(*tree_scene);
+
+  if (!tree_tree) {
+    std::println("Tree load error: '{}'", tree_tree.error());
+    return 1;
+  }
+
+  auto tree = bubble::Model{std::move(*tree_scene), std::move(*tree_tree)};
+
+  std::println("Tree Texture count: {}", tree.scene.materials.size());
+
+  auto camera = bubble::Camera(glm::vec3(0.0f, 0.0f, -10.0f),
+                               glm::vec3(0.0f, 0.0f, 1.0f));
 
   const auto cube_color = bubble::color::ugly_pink;
 
   auto directional_light = bubble::DirectionalLight{};
-  directional_light.direction = {-0.4f, -1.0f, -0.3f};
-  directional_light.color = {255, 240, 210, 255};
-  directional_light.intensity = 0.8f;
-
   auto hemisphere_light = bubble::HemisphereLight{};
-  hemisphere_light.color = {70, 60, 50, 255};
-  hemisphere_light.sky = {150, 170, 200, 255};
-  hemisphere_light.intensity = 0.6f;
 
   auto should_run = true;
   while (should_run) {
@@ -175,6 +201,12 @@ int main(int argc, char **argv) {
         glm::translate(glm::mat4(1.0f), glm::vec3(-2.5f, 0.0f, 0.0f));
     bubble::draw_model(*lamp, lamp_transform);
     bubble::draw_model_lights(*lamp, lamp_transform, 0.05f);
+
+    const auto tree_transform =
+        glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(2.0f, 0.0f, 0.0f)),
+                   glm::vec3(0.003f));
+
+    bubble::draw_model(tree, tree_transform);
 
     ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
     ImGui::Begin("Debug", nullptr,

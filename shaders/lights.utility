@@ -1,3 +1,5 @@
+#include "../source/cdefs.h"
+
 struct HemisphereLight
 {
 	vec3 ground;
@@ -62,3 +64,28 @@ vec3 spot_light(SpotLight light, vec3 normal, vec3 world_position)
                                 dot(-l, normalize(light.direction)));
     return light.color * light.intensity * ndl * cone / (1.0 + dist2);
 }
+
+vec3 total_light(
+    vec3 world_position,
+    vec3 normal,
+    HemisphereLight hemisphere,
+    DirectionalLight directional,
+    PointLight[BUBBLE_MAX_POINTLIGHTS] points,
+    SpotLight[BUBBLE_MAX_SPOTLIGHTS] spots
+    )
+{
+    vec3 light = hemisphere_light(hemisphere, normal);
+    light += directional_light(directional, normal);
+
+    for (int i = 0; i < BUBBLE_MAX_POINTLIGHTS; i++) {
+        light += point_light(points[i], normal, world_position);
+    }
+
+    for (int i = 0; i < BUBBLE_MAX_SPOTLIGHTS; i++) {
+        light += spot_light(spots[i], normal, world_position);
+    }
+
+    return light;
+}
+
+
