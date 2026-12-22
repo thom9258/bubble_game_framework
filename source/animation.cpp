@@ -347,6 +347,8 @@ void FinalAnimationState::insert(std::size_t i, const glm::mat4 &final_matrix) {
 
 std::span<glm::mat4> FinalAnimationState::matrices() { return m_matrices; }
 
+namespace {
+
 auto insert_final_matrices(FinalAnimationState &final_state,
                            const BoneInfos &bone_infos, Skeleton &bone,
                            glm::mat4 parent_matrix) -> void {
@@ -370,6 +372,8 @@ auto insert_final_matrices(FinalAnimationState &final_state,
   }
 }
 
+}
+
 auto calculate_final_animation_state(const BoneInfos &bone_infos,
                                      Skeleton &skeleton)
     -> std::optional<FinalAnimationState> {
@@ -387,5 +391,6 @@ auto calculate_final_animation_state(const BoneInfos &bone_infos,
 
   return calculate_final_animation_state(bone_infos, skeleton.value());
 }
+
 
 } // namespace bubble::animation

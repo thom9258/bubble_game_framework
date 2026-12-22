@@ -5,11 +5,11 @@
 
 namespace bubble {
 
-auto TaskGraph::add_dependency(TaskID id, ComesAfter, TaskID comes_after)
+auto TaskGraph::add_dependency(TaskID id, ComesAfter, TaskID _comes_after)
     -> void {
   auto dep = Dependency{};
   dep.task = id;
-  dep.comes_after = comes_after;
+  dep.comes_after = _comes_after;
   _dependencies.push_back(std::move(dep));
 }
 
@@ -62,8 +62,8 @@ auto TaskGraph::evaluate() -> vk::Semaphore {
 
   for (auto &dependency : _dependencies) {
     if (!dependency.semaphore) {
-      dependency.semaphore =
-          ContextImpl::device().createSemaphoreUnique(vk::SemaphoreCreateInfo{});
+      dependency.semaphore = ContextImpl::device().createSemaphoreUnique(
+          vk::SemaphoreCreateInfo{});
     }
   }
 

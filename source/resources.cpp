@@ -1,9 +1,8 @@
 #include "resources.hpp"
 
+#include <bubble/renderer.hpp>
 #include <bubble/bubble.hpp>
-
-#include "bubble/renderer.hpp"
-#include "bubble/resources.hpp"
+#include <bubble/resources.hpp>
 #include "context.hpp"
 #include "direct_buffer.hpp"
 
@@ -16,6 +15,7 @@
 #include <numbers>
 #include <span>
 #include <vector>
+#include <vulkan/vulkan_enums.hpp>
 
 namespace bubble {
 
@@ -140,12 +140,6 @@ auto capsule_mesh_data(float radius, float height,
   return data;
 }
 
-} // namespace
-
-static std::unique_ptr<ResourcesImpl> m_instance{nullptr};
-
-auto ResourcesImpl::instance() -> ResourcesImpl & { return *m_instance; }
-
 auto checkerboard_bitmap() -> Bitmap {
 
   auto bitmap = bubble::Bitmap(64, 64, bubble::Color(255, 255, 0, 255));
@@ -163,6 +157,32 @@ auto checkerboard_bitmap() -> Bitmap {
 
   return bitmap;
 }
+
+auto initialize_defaults() -> bool {
+  auto bitmap = checkerboard_bitmap();
+  ResourcesImpl::instance().default_texture = Resources::create_texture(bitmap);
+  ResourcesImpl::instance().default_mesh =
+      Resources::primitive_box(1.0f, 1.0f, 1.0f);
+  return true;
+}
+
+auto create_animated_vertex(Vertex vertex, BoneVertex bone_vertex)
+    -> AnimatedVertex {
+  auto out = AnimatedVertex{};
+  std::memcpy(out.position, vertex.position, sizeof(out.position));
+  std::memcpy(out.normal, vertex.normal, sizeof(out.normal));
+  std::memcpy(out.texture_coordinate, vertex.texture_coordinate,
+              sizeof(out.texture_coordinate));
+  std::memcpy(out.bone_ids, bone_vertex.ids, sizeof(out.bone_ids));
+  std::memcpy(out.bone_weights, bone_vertex.weights, sizeof(out.bone_weights));
+  return out;
+}
+
+} // namespace
+
+static std::unique_ptr<ResourcesImpl> m_instance{nullptr};
+
+auto ResourcesImpl::instance() -> ResourcesImpl & { return *m_instance; }
 
 auto Resources::primitive_box(float width, float height, float depth)
     -> std::optional<MeshRef> {
@@ -185,14 +205,6 @@ auto Resources::primitive_capsule(float radius, float height,
   const auto data =
       capsule_mesh_data(radius, height, segments, hemisphere_rings);
   return create_mesh(data.vertices, data.indices);
-}
-
-auto initialize_defaults() -> bool {
-  auto bitmap = checkerboard_bitmap();
-  ResourcesImpl::instance().default_texture = Resources::create_texture(bitmap);
-  ResourcesImpl::instance().default_mesh =
-      Resources::primitive_box(1.0f, 1.0f, 1.0f);
-  return true;
 }
 
 [[nodiscard]]
@@ -319,18 +331,6 @@ auto Resources::destroy_mesh(MeshRef ref) -> void {
       Ref(ref.index(), ref.generation()));
 }
 
-auto create_animated_vertex(Vertex vertex, BoneVertex bone_vertex)
-    -> AnimatedVertex {
-  auto out = AnimatedVertex{};
-  std::memcpy(out.position, vertex.position, sizeof(out.position));
-  std::memcpy(out.normal, vertex.normal, sizeof(out.normal));
-  std::memcpy(out.texture_coordinate, vertex.texture_coordinate,
-              sizeof(out.texture_coordinate));
-  std::memcpy(out.bone_ids, bone_vertex.ids, sizeof(out.bone_ids));
-  std::memcpy(out.bone_weights, bone_vertex.weights, sizeof(out.bone_weights));
-  return out;
-}
-
 [[nodiscard]]
 auto Resources::create_animated_mesh(std::span<const Vertex> vertices,
                                      std::span<const BoneVertex> bone_vertices,
@@ -409,21 +409,23 @@ auto Resources::destroy_animated_mesh(AnimatedMeshRef ref) -> void {
       Ref(ref.index(), ref.generation()));
 }
 
-auto Resources::create_texture(Bitmap &bitmap) -> std::optional<TextureRef> {
+auto Resources::create_texture(Bitmap &bitmap, TextureOptions options)
+    -> std::optional<TextureRef> {
 
   const auto stager_usage = vk::BufferUsageFlagBits::eTransferSrc |
                             vk::BufferUsageFlagBits::eTransferDst;
   auto stager = DirectBuffer(stager_usage, bitmap.memory_size());
   std::memcpy(stager.ptr(), bitmap.pixels(), bitmap.memory_size());
 
-  const auto extent =
+  const auto texture_extent =
       vk::Extent2D{}.setWidth(bitmap.width()).setHeight(bitmap.height());
 
-  const auto usage =
+  const auto texture_usage =
       vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst;
 
-  auto texture = Texture(extent, usage, vk::Format::eR8G8B8A8Srgb,
-                         vk::ImageAspectFlagBits::eColor);
+  auto texture =
+      Texture(texture_extent, texture_usage, vk::Format::eR8G8B8A8Srgb,
+              vk::ImageAspectFlagBits::eColor, options);
 
   vk::Result result =
       ContextImpl::immediate_evaluate([&](vk::CommandBuffer commandbuffer) {

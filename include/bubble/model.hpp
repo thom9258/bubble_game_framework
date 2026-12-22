@@ -65,11 +65,13 @@ struct GltfScene {
 struct ModelTreeSkinnedMesh {
   AnimatedMeshRef mesh;
   TextureRef texture;
+  DrawOptions options;
 };
 
 struct ModelTreeMesh {
   MeshRef mesh;
   TextureRef texture;
+  DrawOptions options;
 };
 
 struct ModelTreeNode {
@@ -102,7 +104,7 @@ public:
   explicit Animator(const Model &model);
   auto play(std::string_view clip, PlayMode mode = PlayMode::Loop,
             bool restart = false) -> bool;
-  auto update(float dt) -> void;
+  auto update(double dt) -> void;
   auto finished() const -> bool;
   auto bone_matrices() const -> std::span<const glm::mat4>;
 

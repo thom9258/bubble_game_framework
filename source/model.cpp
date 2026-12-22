@@ -1,6 +1,7 @@
 #include "renderer.hpp"
 #include <bubble/animation.hpp>
 #include <bubble/model.hpp>
+#include <utility>
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
@@ -26,6 +27,32 @@
 #include <variant>
 
 namespace bubble {
+
+struct CgltfDeleter {
+  void operator()(cgltf_data *d) const noexcept { cgltf_free(d); }
+};
+
+using CgltfPtr = std::unique_ptr<cgltf_data, CgltfDeleter>;
+
+struct StbDeleter {
+  void operator()(stbi_uc *p) const noexcept { stbi_image_free(p); }
+};
+
+using StbPtr = std::unique_ptr<stbi_uc, StbDeleter>;
+
+static_assert(sizeof(bubble::Color) == 4 && alignof(bubble::Color) == 1,
+              "Color must be 4 packed bytes to memcpy RGBA8 pixels into it");
+
+// ---------------------------------------------------------------------------
+// Node tree
+// ---------------------------------------------------------------------------
+struct CgltfContext {
+  const cgltf_data *data;
+  std::vector<std::vector<std::size_t>> mesh_map;
+  std::vector<std::optional<std::size_t>> light_map;
+  std::vector<std::string> unique_node_names;
+};
+
 
 namespace {
 auto extras_string(const cgltf_extras &extras) -> std::string {
@@ -77,20 +104,6 @@ auto convert_light(const cgltf_light &l, cgltf_size index)
   }
 }
 
-} // namespace
-
-struct CgltfDeleter {
-  void operator()(cgltf_data *d) const noexcept { cgltf_free(d); }
-};
-
-using CgltfPtr = std::unique_ptr<cgltf_data, CgltfDeleter>;
-
-struct StbDeleter {
-  void operator()(stbi_uc *p) const noexcept { stbi_image_free(p); }
-};
-
-using StbPtr = std::unique_ptr<stbi_uc, StbDeleter>;
-
 auto result_string(cgltf_result r) -> std::string_view {
   switch (r) {
   case cgltf_result_success:
@@ -117,9 +130,6 @@ auto result_string(cgltf_result r) -> std::string_view {
     return "unknown error";
   }
 }
-
-static_assert(sizeof(bubble::Color) == 4 && alignof(bubble::Color) == 1,
-              "Color must be 4 packed bytes to memcpy RGBA8 pixels into it");
 
 auto make_bitmap(int width, int height, const stbi_uc *rgba) -> bubble::Bitmap {
   const auto w = static_cast<std::uint32_t>(width);
@@ -360,16 +370,6 @@ auto convert_primitive(const cgltf_primitive &prim, const cgltf_data &data)
   return std::optional<GltfMesh>{std::move(mesh)};
 }
 
-// ---------------------------------------------------------------------------
-// Node tree
-// ---------------------------------------------------------------------------
-struct CgltfContext {
-  const cgltf_data *data;
-  std::vector<std::vector<std::size_t>> mesh_map;
-  std::vector<std::optional<std::size_t>> light_map;
-  std::vector<std::string> unique_node_names;
-};
-
 auto node_index(const cgltf_data &data, const cgltf_node &node) -> std::size_t {
   return static_cast<std::size_t>(&node - data.nodes);
 }
@@ -560,6 +560,8 @@ auto load_animation(const cgltf_animation &anim, std::size_t index,
   return GltfAnimation{std::move(name), std::move(clip)};
 }
 
+} // namespace
+
 auto load_gltf_scene(std::filesystem::path path)
     -> std::expected<GltfScene, std::string> {
   if (!std::filesystem::is_regular_file(path)) {
@@ -735,6 +737,7 @@ struct UploadedMesh {
   std::optional<MeshRef> mesh;
   std::optional<AnimatedMeshRef> animated;
   TextureRef texture;
+  DrawOptions options;
 };
 
 // `uploaded` is indexed like GltfScene::meshes.
@@ -747,9 +750,9 @@ auto convert_node(const GltfModel &model,
   for (const auto index : model.meshes) {
     const auto &u = uploaded[index];
     if (u.animated)
-      node.skinned_meshes.push_back({*u.animated, u.texture});
+      node.skinned_meshes.push_back({*u.animated, u.texture, u.options});
     else
-      node.meshes.push_back({*u.mesh, u.texture});
+      node.meshes.push_back({*u.mesh, u.texture, u.options});
   }
 
   node.children.reserve(model.children.size());
@@ -763,11 +766,32 @@ auto draw_node(const ModelTreeNode &node, glm::mat4 parent) -> void {
   const glm::mat4 world = parent * node.transform;
 
   for (const auto &m : node.meshes) {
-    Renderer::draw_textured(world, m.mesh, m.texture);
+    Renderer::draw_textured(world, m.mesh, m.texture, m.options);
   }
   for (const auto &child : node.children) {
     draw_node(child, world);
   }
+}
+
+auto to_render_mode(GltfAlphaMode m) -> RenderMode {
+  switch (m) {
+  case GltfAlphaMode::Opaque:
+    return RenderMode::Opaque;
+  case GltfAlphaMode::Mask:
+    return RenderMode::Cutout;
+  case GltfAlphaMode::Blend:
+    return RenderMode::Blended;
+  }
+
+  std::unreachable();
+}
+
+DrawOptions material_options(const GltfMaterial &m) {
+  DrawOptions options;
+  options.render_mode = to_render_mode(m.alpha_mode);
+  options.alpha_cutoff = m.alpha_cutoff;
+  options.unlit = m.is_unlit;
+  return options;
 }
 
 } // namespace
@@ -798,18 +822,24 @@ auto create_model_tree(GltfScene &scene)
   for (std::size_t i = 0; i < scene.meshes.size(); ++i) {
     const auto &mesh = scene.meshes[i];
 
-    TextureRef texture = Resources::default_texture();
+    auto texture = Resources::default_texture();
+    auto options = DrawOptions{};
+
     if (mesh.material) {
       if (*mesh.material >= scene.materials.size()) {
         return fail(std::format("mesh {}: material index {} out of range", i,
                                 *mesh.material));
       }
 
-      if (const auto diffuse = scene.materials[*mesh.material].diffuse) {
+      const auto &material = scene.materials[*mesh.material];
+      options = material_options(material);
+
+      if (const auto diffuse = material.diffuse) {
         if (*diffuse >= tree.unique_textures.size()) {
           return fail(std::format("mesh {}: bitmap index {} out of range", i,
                                   *diffuse));
         }
+
         texture = tree.unique_textures[*diffuse];
       }
     }
@@ -821,14 +851,14 @@ auto create_model_tree(GltfScene &scene)
         return fail(std::format("failed to create animated mesh {}", i));
       }
       tree.unique_animated_meshes.push_back(*ref);
-      uploaded.push_back({std::nullopt, *ref, texture});
+      uploaded.push_back({std::nullopt, *ref, texture, options});
     } else {
       auto ref = Resources::create_mesh(mesh.vertices, mesh.indices);
       if (!ref) {
         return fail(std::format("failed to create mesh {}", i));
       }
       tree.unique_meshes.push_back(*ref);
-      uploaded.push_back({*ref, std::nullopt, texture});
+      uploaded.push_back({*ref, std::nullopt, texture, options});
     }
   }
 
@@ -904,7 +934,7 @@ auto Animator::play(std::string_view name, PlayMode mode, bool restart)
   return true;
 }
 
-auto Animator::update(float dt) -> void {
+auto Animator::update(double dt) -> void {
   if (!_clip)
     return;
   const auto &clip = _model->scene.animations[*_clip].animation;
@@ -947,10 +977,10 @@ auto draw_node(const ModelTreeNode &node, glm::mat4 parent, glm::mat4 transform,
                std::span<const glm::mat4> bones) -> void {
   const glm::mat4 world = parent * node.transform;
   for (const auto &m : node.meshes)
-    Renderer::draw_textured(world, m.mesh, m.texture);
+    Renderer::draw_textured(world, m.mesh, m.texture, m.options);
   for (const auto &m :
        node.skinned_meshes) // glTF: skinned mesh ignores its node transform
-    Renderer::draw_animated(transform, m.mesh, m.texture, bones);
+    Renderer::draw_animated(transform, m.mesh, m.texture, bones, m.options);
   for (const auto &child : node.children)
     draw_node(child, world, transform, bones);
 }

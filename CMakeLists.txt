@@ -1,9 +1,9 @@
-cmake_minimum_required(VERSION 3.15)
+cmake_minimum_required(VERSION 3.25)
 
 project(bubble VERSION 0.1.0)
 
 if(UNIX AND NOT APPLE)
-    set(CMAKE_CXX_FLAGS "-Wall -Wextra -ggdb -pg -Wconversion -Wsign-conversion")
+    set(CMAKE_CXX_FLAGS "-ggdb -pg")
 elseif(MSVC)
     set(CMAKE_CXX_FLAGS "/EHsc")
 endif()
@@ -24,6 +24,7 @@ FetchContent_Declare(glm
   GIT_REPOSITORY https://github.com/g-truc/glm.git
   GIT_TAG        1.0.1
   GIT_SHALLOW    TRUE
+  SYSTEM
 )
 
 message(STATUS "Fetching ImGUI")
@@ -31,20 +32,24 @@ FetchContent_Declare(imgui_external
   GIT_REPOSITORY https://github.com/ocornut/imgui.git
   GIT_TAG v1.92.8
   GIT_SHALLOW TRUE
-  GIT_PROGRESS TRUE
+  SYSTEM
 )
 
 message(STATUS "Fetching cgltf")
 FetchContent_Declare(cgltf
   GIT_REPOSITORY https://github.com/jkuhlmann/cgltf.git
   GIT_TAG        v1.14
-  GIT_SHALLOW    TRUE)
+  GIT_SHALLOW    TRUE
+  SYSTEM
+)
 
 message(STATUS "Fetching stb")
 FetchContent_Declare(stb
   GIT_REPOSITORY https://github.com/nothings/stb.git
   GIT_TAG        033efa1bcb750136ac98e997d53833b758e0089b
-  )  # no GIT_SHALLOW: shallow clones can't check out a pinned commit hash
+  # no GIT_SHALLOW: shallow clones can't check out a pinned commit hash
+  SYSTEM
+)
 
 FetchContent_MakeAvailable(glm cgltf stb imgui_external)
 
@@ -57,7 +62,7 @@ add_library(imgui
   ${imgui_external_SOURCE_DIR}/backends/imgui_impl_vulkan.cpp
 )
 
-target_include_directories(imgui
+target_include_directories(imgui SYSTEM
 PUBLIC
    ${imgui_external_SOURCE_DIR}
    ${SDL2_INCLUDE_DIRS}
@@ -86,6 +91,42 @@ set(SOURCES
 add_library(${PROJECT_NAME} ${SOURCES})
 
 target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_23)
+
+option(BUBBLE_WARNINGS_AS_ERRORS "Treat warnings as errors" ON)
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(${PROJECT_NAME} PRIVATE
+        -Wall -Wextra -Wpedantic
+        -Wshadow
+        -Wconversion -Wsign-conversion
+        -Wdouble-promotion
+        -Wold-style-cast
+        -Wcast-align
+        -Wcast-qual
+        -Wnon-virtual-dtor
+        -Woverloaded-virtual
+        -Wnull-dereference
+        -Wimplicit-fallthrough
+        -Wformat=2
+        -Wmissing-declarations
+        -Wundef
+        -Werror=return-type
+    )
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_compile_options(${PROJECT_NAME} PRIVATE
+            -Wduplicated-cond
+            -Wduplicated-branches
+            -Wlogical-op
+            -Wuseless-cast
+        )
+    endif()
+    if(BUBBLE_WARNINGS_AS_ERRORS)
+        target_compile_options(${PROJECT_NAME} PRIVATE -Werror)
+    endif()
+elseif(MSVC)
+    target_compile_options(${PROJECT_NAME} PRIVATE /W4 /permissive-
+        $<$<BOOL:${BUBBLE_WARNINGS_AS_ERRORS}>:/WX>)
+endif()
 
 set(COMPILE_AND_EMBED_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/shaders/compile_and_embed.py")
 set(SHADER_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/shaders")
@@ -133,12 +174,14 @@ target_include_directories(${PROJECT_NAME}
 PUBLIC 
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/include/internal
-
 PRIVATE
     ${CMAKE_CURRENT_BINARY_DIR}/generated
+)
+
+target_include_directories(${PROJECT_NAME} SYSTEM
+PRIVATE
     ${cgltf_SOURCE_DIR}
     ${stb_SOURCE_DIR}
-
 )
 
 target_link_libraries(${PROJECT_NAME} 

@@ -1,11 +1,41 @@
 #include "texture.hpp"
 #include "context.hpp"
+
+#include <bubble/resources.hpp>
+#include <vulkan/vulkan_enums.hpp>
 #include <vulkan/vulkan_structs.hpp>
 
 namespace bubble {
 
+namespace {
+
+auto to_vk_filter(TextureFilter f) -> vk::Filter {
+  switch (f) {
+  case TextureFilter::Linear:
+    return vk::Filter::eLinear;
+  case TextureFilter::Nearest:
+    return vk::Filter::eNearest;
+  }
+
+  std::unreachable();
+}
+
+auto to_vk_address_mode(TextureAddressMode a) -> vk::SamplerAddressMode {
+  switch (a) {
+  case TextureAddressMode::ClampToEdge:
+    return vk::SamplerAddressMode::eClampToEdge;
+  case TextureAddressMode::Repeat:
+    return vk::SamplerAddressMode::eRepeat;
+  }
+
+  std::unreachable();
+}
+
+} // namespace
+
 Texture::Texture(vk::Extent2D extent, vk::ImageUsageFlags usage,
-                 vk::Format format, vk::ImageAspectFlags aspect) {
+                 vk::Format format, vk::ImageAspectFlags aspect,
+                 TextureOptions options) {
   const auto imageCreateInfo =
       vk::ImageCreateInfo{}
           .setImageType(vk::ImageType::e2D)
@@ -62,6 +92,37 @@ Texture::Texture(vk::Extent2D extent, vk::ImageUsageFlags usage,
 
   _view = ContextImpl::instance().device().createImageViewUnique(
       imageViewCreateInfo);
+
+  const auto features = ContextImpl::physical_device().getFeatures();
+  const auto properties = ContextImpl::physical_device().getProperties();
+
+  const auto enable_anisotropy =
+      features.samplerAnisotropy && options.max_anisotrophy > 1.0f;
+
+  const auto max_anisotropy =
+      std::min(options.max_anisotrophy, properties.limits.maxSamplerAnisotropy);
+
+  const auto filter = to_vk_filter(options.filter);
+  const auto address_mode = to_vk_address_mode(options.address_mode);
+  const auto sampler_info =
+      vk::SamplerCreateInfo{}
+          .setMagFilter(filter)
+          .setMinFilter(filter)
+          .setAddressModeU(address_mode)
+          .setAddressModeV(address_mode)
+          .setAddressModeW(address_mode)
+          .setAnisotropyEnable(enable_anisotropy)
+          .setMaxAnisotropy(max_anisotropy)
+          .setBorderColor(vk::BorderColor::eIntOpaqueBlack)
+          .setUnnormalizedCoordinates(false)
+          .setCompareEnable(false)
+          .setCompareOp(vk::CompareOp::eAlways)
+          .setMipmapMode(vk::SamplerMipmapMode::eNearest)
+          .setMipLodBias(0.0f)
+          .setMinLod(0.0f)
+          .setMaxLod(0.0f);
+
+  _sampler = ContextImpl::device().createSamplerUnique(sampler_info);
 }
 
 auto Texture::memory() -> vk::DeviceMemory { return _memory.get(); }
@@ -70,42 +131,6 @@ auto Texture::view() -> vk::ImageView { return _view.get(); }
 
 auto Texture::image() -> vk::Image { return _image.get(); }
 
-auto Texture::make_sampler() -> void {
-  const auto features = ContextImpl::physical_device().getFeatures();
-  const auto properties = ContextImpl::physical_device().getProperties();
-  const auto max_anisotropy =
-      features.samplerAnisotropy
-          ? std::min(4.0f, properties.limits.maxSamplerAnisotropy)
-          : 1.0f;
-
-  const vk::Filter filter = vk::Filter::eNearest;
-  const auto sampler_info =
-      vk::SamplerCreateInfo{}
-          .setMagFilter(filter)
-          .setMinFilter(filter)
-          .setAddressModeU(vk::SamplerAddressMode::eRepeat)
-          .setAddressModeV(vk::SamplerAddressMode::eRepeat)
-          .setAddressModeW(vk::SamplerAddressMode::eRepeat)
-          .setAnisotropyEnable(features.samplerAnisotropy)
-          .setMaxAnisotropy(max_anisotropy)
-          .setBorderColor(vk::BorderColor::eIntOpaqueBlack)
-          .setUnnormalizedCoordinates(false)
-          .setCompareEnable(false)
-          .setCompareOp(vk::CompareOp::eAlways)
-          .setMipmapMode(vk::SamplerMipmapMode::eLinear)
-          .setMipLodBias(0.0f)
-          .setMinLod(0.0f)
-          .setMaxLod(0.0f);
-
-  _sampler = ContextImpl::device().createSamplerUnique(sampler_info);
-}
-
-auto Texture::sampler() -> std::optional<vk::Sampler> {
-  if (_sampler.has_value()) {
-    return _sampler->get();
-  }
-
-  return std::nullopt;
-}
+auto Texture::sampler() -> vk::Sampler { return _sampler.get(); }
 
 } // namespace bubble

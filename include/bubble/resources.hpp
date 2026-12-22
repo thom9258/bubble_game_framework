@@ -32,7 +32,8 @@ struct AnimatedVertex {
 
 using Index = std::uint32_t;
 
-//TODO: all the custom Ref types should use a shared template with a tag instead
+// TODO: all the custom Ref types should use a shared template with a tag
+// instead
 
 class MeshRef {
 public:
@@ -54,6 +55,15 @@ public:
 private:
   std::uint32_t _index;
   std::uint32_t _generation;
+};
+
+enum class TextureFilter { Nearest, Linear };
+enum class TextureAddressMode { Repeat, ClampToEdge };
+
+struct TextureOptions {
+  TextureFilter filter{TextureFilter::Nearest};
+  TextureAddressMode address_mode{TextureAddressMode::Repeat};
+  float max_anisotrophy{1.0f};
 };
 
 class TextureRef {
@@ -90,7 +100,8 @@ public:
   static auto destroy_animated_mesh(AnimatedMeshRef ref) -> void;
 
   [[nodiscard]]
-  static auto create_texture(Bitmap &bitmap) -> std::optional<TextureRef>;
+  static auto create_texture(Bitmap &bitmap, TextureOptions options = {})
+      -> std::optional<TextureRef>;
 
   static auto destroy_texture(TextureRef ref) -> void;
 

@@ -19,10 +19,14 @@ auto UniformArena::used() -> std::size_t { return _used; }
 
 auto UniformArena::buffer() -> vk::Buffer { return _buffer.buffer(); }
 
+namespace {
+
 auto forward_align(std::size_t alignment, std::uintptr_t ptr)
     -> std::uintptr_t {
   return (ptr + alignment - 1) & ~(alignment - 1);
 }
+
+} // namespace
 
 auto UniformArena::allocate(std::size_t n)
     -> std::optional<UniformArenaAllocation> {

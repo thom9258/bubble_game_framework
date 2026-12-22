@@ -24,80 +24,15 @@
 #include <print>
 #include <ranges>
 
+#include <type_traits>
 #include <vulkan/vulkan_core.h>
 #include <vulkan/vulkan_enums.hpp>
+#include <vulkan/vulkan_handles.hpp>
 #include <vulkan/vulkan_structs.hpp>
 
 namespace bubble {
 
 namespace {
-
-auto to_vec4(Color color) -> glm::vec4 {
-  return glm::vec4{static_cast<float>(color.r) / 255.0f,
-                   static_cast<float>(color.g) / 255.0f,
-                   static_cast<float>(color.b) / 255.0f,
-                   static_cast<float>(color.a) / 255.0f};
-}
-
-auto to_uniform(HemisphereLight l) -> HemisphereLightUniform {
-  auto u = HemisphereLightUniform{};
-  u.color[0] = l.color.r / 255.0f;
-  u.color[1] = l.color.g / 255.0f;
-  u.color[2] = l.color.b / 255.0f;
-  u.sky[0] = l.sky.r / 255.0f;
-  u.sky[1] = l.sky.g / 255.0f;
-  u.sky[2] = l.sky.b / 255.0f;
-  u.intensity = l.intensity;
-  return u;
-}
-
-auto to_uniform(DirectionalLight l) -> DirectionalLightUniform {
-  auto u = DirectionalLightUniform{};
-  u.direction = l.direction;
-  u.color[0] = l.color.r / 255.0f;
-  u.color[1] = l.color.g / 255.0f;
-  u.color[2] = l.color.b / 255.0f;
-  u.intensity = l.intensity;
-  return u;
-}
-
-auto to_uniform(PointLight l) -> PointLightUniform {
-  auto u = PointLightUniform{};
-  u.position = l.position;
-  u.color[0] = l.color.r / 255.0f;
-  u.color[1] = l.color.g / 255.0f;
-  u.color[2] = l.color.b / 255.0f;
-  u.intensity = l.intensity;
-  return u;
-}
-
-auto to_uniform(SpotLight l) -> SpotLightUniform {
-  auto u = SpotLightUniform{};
-  u.position = l.position;
-  u.direction = glm::normalize(l.direction);
-  u.color = glm::vec3(l.color.r, l.color.g, l.color.b) / 255.0f;
-  u.intensity = l.intensity;
-  u.cos_outer = std::cos(l.outer_angle);
-  u.cos_inner = std::max(std::cos(l.inner_angle), u.cos_outer + 1e-4f);
-  return u;
-}
-
-auto to_uniform(Fog f) -> FogUniform {
-  auto u = FogUniform{};
-  u.color[0] = f.color.r / 255.0f;
-  u.color[1] = f.color.g / 255.0f;
-  u.color[2] = f.color.b / 255.0f;
-  u.start = f.start;
-  u.end = f.end;
-  u.max_density = f.max_density;
-  return u;
-}
-
-} // namespace
-
-static std::unique_ptr<RendererImpl> g_instance{nullptr};
-
-auto RendererImpl::instance() -> RendererImpl & { return *g_instance; }
 
 auto get_best_swapchain_surface_format(
     const std::span<vk::SurfaceFormatKHR> availables) -> vk::SurfaceFormatKHR {
@@ -487,13 +422,13 @@ auto initialize_mainpass() -> bool {
       ContextImpl::device().createRenderPassUnique(renderPassCreateInfo);
 
   for (std::size_t i = 0; i < frames_in_flight; i++) {
-    const auto attachments = std::array{
+    const auto mainpass_attachments = std::array{
         RendererImpl::instance().mainpass.color_attachments[i].view(),
         RendererImpl::instance().mainpass.depth_attachments[i].view()};
 
     auto framebuffer_info =
         vk::FramebufferCreateInfo{}
-            .setAttachments(attachments)
+            .setAttachments(mainpass_attachments)
             .setWidth(RendererImpl::instance().mainpass.extent.width)
             .setHeight(RendererImpl::instance().mainpass.extent.height)
             .setLayers(1)
@@ -1324,6 +1259,195 @@ auto render_imgui(vk::CommandBuffer commandbuffer) -> void {
   ImGui_ImplVulkan_RenderDrawData(draw_data, commandbuffer, imgui_pipeline);
 }
 
+enum class RenderFrame { Yes, No };
+
+[[nodiscard]]
+auto wait_for_next_frame() -> RenderFrame {
+  const auto fences =
+      std::array{RendererImpl::instance()
+                     .in_flight[RendererImpl::instance().flightframe]
+                     .get()};
+  const auto max_wait = std::numeric_limits<std::uint64_t>::max();
+  vk::Result wait_result =
+      ContextImpl::device().waitForFences(fences, true, max_wait);
+  if (wait_result != vk::Result::eSuccess) {
+    LOG_ERROR("Could not wait for swapchain");
+    return RenderFrame::No;
+  }
+
+  const auto no_timeout = std::numeric_limits<uint64_t>::max();
+  auto image_index = std::uint32_t{0};
+  const vk::Result result = ContextImpl::device().acquireNextImageKHR(
+      RendererImpl::instance().swapchain.get(), no_timeout,
+      RendererImpl::instance()
+          .image_available[RendererImpl::instance().flightframe]
+          .get(),
+      nullptr, &image_index);
+
+  switch (result) {
+  case vk::Result::eSuccess:
+    break;
+  case vk::Result::eSuboptimalKHR:
+    // Image *was* acquired and the semaphore will signal: render this frame,
+    // recreate before the next one.
+    RendererImpl::instance().swapchain_dirty = true;
+    break;
+  case vk::Result::eErrorOutOfDateKHR:
+    // Nothing acquired, semaphore not signaled, fence untouched: just skip.
+    RendererImpl::instance().swapchain_dirty = true;
+    return RenderFrame::No;
+  default:
+    LOG_ERROR("acquireNextImageKHR failed: {}", vk::to_string(result));
+    return RenderFrame::No;
+  }
+
+  ContextImpl::device().resetFences(fences);
+  RendererImpl::instance().image_index = image_index;
+  return RenderFrame::Yes;
+}
+
+auto view_matrix() -> glm::mat4 {
+  const auto camera = RendererImpl::instance().camera;
+  const auto target = camera.position() + camera.forward();
+  return glm::lookAt(camera.position(), target, camera.up());
+}
+
+auto projection_matrix() -> glm::mat4 {
+  const auto camera = RendererImpl::instance().camera;
+  const auto extent = RendererImpl::instance().mainpass.extent;
+  float aspect =
+      static_cast<float>(extent.width) / static_cast<float>(extent.height);
+  glm::mat4 proj =
+      glm::perspective(camera.fov_y(), aspect, camera.near(), camera.far());
+  proj[1][1] *= -1.0f;
+  return proj;
+}
+
+template <typename T>
+auto bind_mesh(T &mesh, vk::CommandBuffer commandbuffer) -> void {
+  const auto vertex_buffers = std::array{mesh.vertices.buffer()};
+  const auto vertex_offsets =
+      std::array<vk::DeviceSize, vertex_buffers.size()>{0};
+
+  commandbuffer.bindVertexBuffers(
+      0, static_cast<std::uint32_t>(vertex_buffers.size()),
+      vertex_buffers.data(), vertex_offsets.data());
+
+  vk::DeviceSize indices_offset = 0;
+  vk::Buffer indices_buffer = mesh.indices.buffer();
+  commandbuffer.bindIndexBuffer(indices_buffer, indices_offset,
+                                vk::IndexType::eUint32);
+}
+
+template <typename T>
+  requires std::is_trivially_copyable_v<T>
+[[nodiscard]]
+auto push_and_bind_uniform(vk::CommandBuffer commandbuffer,
+                           vk::PipelineLayout layout, std::uint32_t set_index,
+                           vk::DescriptorSet set, UniformArena &arena,
+                           const T &data) -> bool {
+  auto allocation = arena.allocate(sizeof(T));
+  if (!allocation.has_value()) {
+    LOG_ERROR("Ran out of uniform arena memory");
+    return false;
+  }
+
+  std::memcpy(allocation->ptr, &data, sizeof(T));
+
+  const auto offset = static_cast<std::uint32_t>(allocation->dynamic_offset);
+
+  commandbuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, layout,
+                                   set_index, 1, &set, 1, &offset);
+  return true;
+}
+
+template <typename U>
+auto set_uniform_lighting(U &uniform, const RendererImpl::Frame &frame,
+                          const DrawOptions &options) -> void {
+  auto &hemisphere_lights = frame.hemisphere_lights;
+  auto &directional_lights = frame.directional_lights;
+  auto &point_lights = frame.point_lights;
+  auto &spot_lights = frame.spot_lights;
+
+  if (!hemisphere_lights.empty()) {
+    uniform.hemisphere_light = to_uniform(hemisphere_lights[0]);
+  }
+
+  if (!directional_lights.empty()) {
+    uniform.directional_light = to_uniform(directional_lights[0]);
+  }
+
+  const auto point_lights_size =
+      std::min(point_lights.size(), max_point_lights);
+  for (std::size_t i = 0; i < point_lights_size; i++) {
+    uniform.point_lights[i] = to_uniform(point_lights[i]);
+  }
+
+  const auto spot_lights_size = std::min(spot_lights.size(), max_spot_lights);
+  for (std::size_t i = 0; i < spot_lights_size; i++) {
+    uniform.spot_lights[i] = to_uniform(spot_lights[i]);
+  }
+
+  uniform.fog =
+      to_uniform(options.fog.value_or(RendererImpl::instance().default_fog));
+
+  uniform.alpha_cutoff = options.alpha_cutoff;
+  uniform.tint = to_uniform(options.tint);
+  uniform.uv_offset = options.uv_offset;
+  uniform.uv_scale = options.uv_scale;
+}
+
+auto set_uniform_animation_bones(AnimatedUniform &uniform,
+                                 std::span<const glm::mat4> bones) -> void {
+  for (std::size_t curr_bone = 0;
+       curr_bone < std::min(max_animation_bones, bones.size()); curr_bone++) {
+    uniform.animation_bones[curr_bone] = bones[curr_bone];
+  }
+}
+
+auto get_diffuse_set(TextureRef ref, FlatSortedSet<vk::DescriptorSet> &cache,
+                     vk::DescriptorPool pool, vk::DescriptorSetLayout layout)
+    -> std::optional<vk::DescriptorSet> {
+  const auto key = hash_combine({ref.index(), ref.generation()});
+  if (auto *cached = cache.find(key)) {
+    return *cached;
+  }
+
+  auto *diffuse = ResourcesImpl::instance().get(ref);
+  if (!diffuse) {
+    LOG_ERROR("Got invalid diffuse in draw commands");
+    return std::nullopt;
+  }
+
+  const auto allocate_info =
+      vk::DescriptorSetAllocateInfo{}.setDescriptorPool(pool).setSetLayouts(
+          layout);
+  const auto set =
+      ContextImpl::device().allocateDescriptorSets(allocate_info)[0];
+
+  const auto image_info =
+      vk::DescriptorImageInfo{}
+          .setImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal)
+          .setSampler(diffuse->texture.sampler())
+          .setImageView(diffuse->texture.view());
+  const auto write =
+      vk::WriteDescriptorSet{}
+          .setDstSet(set)
+          .setDstBinding(0)
+          .setDescriptorType(vk::DescriptorType::eCombinedImageSampler)
+          .setImageInfo(image_info);
+  ContextImpl::device().updateDescriptorSets(write, nullptr);
+
+  cache.insert(key, set);
+  return set;
+}
+
+} // namespace
+
+static std::unique_ptr<RendererImpl> g_instance{nullptr};
+
+auto RendererImpl::instance() -> RendererImpl & { return *g_instance; }
+
 auto RendererImpl::destroy() -> void {
   if (g_instance == nullptr) {
     return;
@@ -1417,53 +1541,6 @@ auto RendererImpl::initialize(const InitializeConfig &config) -> bool {
   return true;
 }
 
-enum class RenderFrame { Yes, No };
-
-[[nodiscard]]
-auto wait_for_next_frame() -> RenderFrame {
-  const auto fences =
-      std::array{RendererImpl::instance()
-                     .in_flight[RendererImpl::instance().flightframe]
-                     .get()};
-  const auto max_wait = std::numeric_limits<std::uint64_t>::max();
-  vk::Result wait_result =
-      ContextImpl::device().waitForFences(fences, true, max_wait);
-  if (wait_result != vk::Result::eSuccess) {
-    LOG_ERROR("Could not wait for swapchain");
-    return RenderFrame::No;
-  }
-
-  const auto no_timeout = std::numeric_limits<uint64_t>::max();
-  auto image_index = std::uint32_t{0};
-  const vk::Result result = ContextImpl::device().acquireNextImageKHR(
-      RendererImpl::instance().swapchain.get(), no_timeout,
-      RendererImpl::instance()
-          .image_available[RendererImpl::instance().flightframe]
-          .get(),
-      nullptr, &image_index);
-
-  switch (result) {
-  case vk::Result::eSuccess:
-    break;
-  case vk::Result::eSuboptimalKHR:
-    // Image *was* acquired and the semaphore will signal: render this frame,
-    // recreate before the next one.
-    RendererImpl::instance().swapchain_dirty = true;
-    break;
-  case vk::Result::eErrorOutOfDateKHR:
-    // Nothing acquired, semaphore not signaled, fence untouched: just skip.
-    RendererImpl::instance().swapchain_dirty = true;
-    return RenderFrame::No;
-  default:
-    LOG_ERROR("acquireNextImageKHR failed: {}", vk::to_string(result));
-    return RenderFrame::No;
-  }
-
-  ContextImpl::device().resetFences(fences);
-  RendererImpl::instance().image_index = image_index;
-  return RenderFrame::Yes;
-}
-
 auto RendererImpl::begin_frame() -> void {
 
   if (RendererImpl::instance().swapchain_dirty) {
@@ -1525,47 +1602,36 @@ auto RendererImpl::begin_frame() -> void {
   }
 }
 
-auto view_matrix() -> glm::mat4 {
-  const auto camera = RendererImpl::instance().camera;
-  const auto target = camera.position() + camera.forward();
-  return glm::lookAt(camera.position(), target, camera.up());
-}
-
-auto projection_matrix() -> glm::mat4 {
-  const auto camera = RendererImpl::instance().camera;
-  const auto extent = RendererImpl::instance().mainpass.extent;
-  float aspect =
-      static_cast<float>(extent.width) / static_cast<float>(extent.height);
-  glm::mat4 proj =
-      glm::perspective(camera.fov_y(), aspect, camera.near(), camera.far());
-  proj[1][1] *= -1.0f;
-  return proj;
-}
-
 auto RendererImpl::end_frame() -> void {
-  if (!RendererImpl::instance().frame_acquired) {
+
+  auto &renderer = RendererImpl::instance();
+  auto &pipe = renderer.pipe;
+  auto &frame = renderer.frames[RendererImpl::instance().flightframe];
+  auto &uniform_arena =
+      RendererImpl::instance()
+          .uniform_arenas[RendererImpl::instance().flightframe];
+
+  auto &rendergraph = RendererImpl::instance()
+                          .rendergraphs[RendererImpl::instance().flightframe];
+
+  if (!renderer.frame_acquired) {
     ImGui::EndFrame();
     return;
   }
 
-  RendererImpl::instance()
-      .uniform_arenas[RendererImpl::instance().flightframe]
-      .reset();
+  uniform_arena.reset();
 
   const auto draw_task = TaskID{0};
-  TaskGraph &rendergraph =
-      RendererImpl::instance()
-          .rendergraphs[RendererImpl::instance().flightframe];
+
   rendergraph = TaskGraph{};
   rendergraph.set_end(draw_task);
   rendergraph.add_task(draw_task, [&](vk::CommandBuffer commandbuffer) {
     const auto render_area =
         vk::Rect2D{}
             .setOffset(vk::Offset2D{}.setX(0.0f).setY(0.0f))
-            .setExtent(RendererImpl::instance().mainpass.extent);
+            .setExtent(renderer.mainpass.extent);
 
-    auto clearcolor = RendererImpl::instance().clearcolor;
-
+    auto clearcolor = renderer.clearcolor;
     const auto clearvalues = std::array<vk::ClearValue, 2>{
         vk::ClearColorValue{static_cast<float>(clearcolor.r) / 255.0f,
                             static_cast<float>(clearcolor.g) / 255.0f,
@@ -1573,19 +1639,22 @@ auto RendererImpl::end_frame() -> void {
                             static_cast<float>(clearcolor.a) / 255.0f},
         vk::ClearDepthStencilValue{1.0f, 0}};
 
+    const auto view = view_matrix();
+    const auto projection = projection_matrix();
+
     const auto renderpass_begin_info =
         vk::RenderPassBeginInfo{}
-            .setRenderPass(RendererImpl::instance().mainpass.renderpass.get())
+            .setRenderPass(renderer.mainpass.renderpass.get())
             .setFramebuffer(
-                RendererImpl::instance()
-                    .mainpass.framebuffers[RendererImpl::instance().flightframe]
+                renderer.mainpass
+                    .framebuffers[RendererImpl::instance().flightframe]
                     .get())
             .setRenderArea(render_area)
             .setClearValues(clearvalues);
 
     commandbuffer.beginRenderPass(renderpass_begin_info,
                                   vk::SubpassContents::eInline);
-    const auto extent = RendererImpl::instance().mainpass.extent;
+    const auto extent = renderer.mainpass.extent;
 
     const auto viewport = vk::Viewport{}
                               .setX(0)
@@ -1604,436 +1673,178 @@ auto RendererImpl::end_frame() -> void {
         vk::PipelineBindPoint::eGraphics,
         RendererImpl::instance().pipe.flatcolor.pipeline.get());
 
-    auto &drawflatcolor = RendererImpl::instance()
-                              .frames[RendererImpl::instance().flightframe]
-                              .drawflatcolor;
-    for (auto &command : drawflatcolor) {
+    for (auto &command : frame.drawflatcolor) {
       auto *mesh = ResourcesImpl::instance().get(command.mesh);
       if (!mesh) {
-
+        // TODO: make it go back to the default mesh
         LOG_ERROR("Got invalid mesh in draw commands");
         continue;
       }
 
-      {
-        std::vector<vk::DeviceSize> offsets = {0};
-        std::vector<vk::Buffer> buffers = {mesh->vertices.buffer()};
-        commandbuffer.bindVertexBuffers(0, 1, buffers.data(), offsets.data());
-      }
+      bind_mesh(*mesh, commandbuffer);
 
-      {
-        vk::DeviceSize offset = 0;
-        vk::Buffer buffer = mesh->indices.buffer();
-        commandbuffer.bindIndexBuffer(buffer, offset, vk::IndexType::eUint32);
-      }
+      auto uniform = FlatColorUniform{};
+      uniform.model = command.location;
+      uniform.view = view;
+      uniform.projection = projection;
+      uniform.color = glm::vec3{static_cast<float>(command.color.r) / 255,
+                                static_cast<float>(command.color.g) / 255,
+                                static_cast<float>(command.color.b) / 255} *
+                      glm::vec3(to_uniform(command.options.tint));
 
-      {
-        auto flatcoloruniform = FlatColorUniform{};
-        flatcoloruniform.model = command.location;
-        flatcoloruniform.view = view_matrix();
-        flatcoloruniform.color =
-            glm::vec3{static_cast<float>(command.color.r) / 255,
-                      static_cast<float>(command.color.g) / 255,
-                      static_cast<float>(command.color.b) / 255} *
-            glm::vec3(to_vec4(command.options.tint));
+      const auto layout = pipe.flatcolor.layout.get();
 
-        flatcoloruniform.projection = projection_matrix();
+      const auto set_index = std::uint32_t{0};
+      const auto set =
+          renderer.pipe.flatcolor
+              .modelinfo_sets[RendererImpl::instance().flightframe];
 
-        auto allocation =
-            RendererImpl::instance()
-                .uniform_arenas[RendererImpl::instance().flightframe]
-                .allocate(sizeof(flatcoloruniform));
-        if (!allocation.has_value()) {
-          LOG_ERROR("Ran out of uniform arena memory");
-          continue;
-        }
-
-        std::memcpy(allocation->ptr, &flatcoloruniform,
-                    sizeof(flatcoloruniform));
-
-        const auto layout =
-            RendererImpl::instance().pipe.flatcolor.layout.get();
-        const auto first_set = std::uint32_t{0};
-        const auto sets = std::array{
-            RendererImpl::instance()
-                .pipe.flatcolor
-                .modelinfo_sets[RendererImpl::instance().flightframe]};
-        const auto dynamic_offsets =
-            std::array{static_cast<std::uint32_t>(allocation->dynamic_offset)};
-        commandbuffer.bindDescriptorSets(
-            vk::PipelineBindPoint::eGraphics, layout, first_set,
-            static_cast<std::uint32_t>(sets.size()), sets.data(),
-            static_cast<std::uint32_t>(dynamic_offsets.size()),
-            dynamic_offsets.data());
+      auto ok = push_and_bind_uniform(commandbuffer, layout, set_index, set,
+                                      uniform_arena, uniform);
+      if (!ok) {
+        continue;
       }
 
       commandbuffer.drawIndexed(mesh->indices_count, 1, 0, 0, 0);
     }
 
-    commandbuffer.bindPipeline(
-        vk::PipelineBindPoint::eGraphics,
-        RendererImpl::instance().pipe.texture.pipeline.get());
+    commandbuffer.bindPipeline(vk::PipelineBindPoint::eGraphics,
+                               renderer.pipe.texture.pipeline.get());
 
-    auto &drawtexture = RendererImpl::instance()
-                            .frames[RendererImpl::instance().flightframe]
-                            .drawtexture;
-    for (auto &command : drawtexture) {
+    for (auto &command : frame.drawtexture) {
+      if (command.options.render_mode != RenderMode::Opaque) {
+        continue;
+      }
+
       auto *mesh = ResourcesImpl::instance().get(command.mesh);
       if (!mesh) {
-
         LOG_ERROR("Got invalid mesh in draw commands");
         continue;
       }
 
-      auto *diffuse = ResourcesImpl::instance().get(command.diffuse);
-      if (!diffuse) {
+      bind_mesh(*mesh, commandbuffer);
 
-        LOG_ERROR("Got invalid diffuse in draw commands");
+      auto diffuse_set = get_diffuse_set(
+          command.diffuse, frame.texture_diffuse_sets, frame.diffuse_pool.get(),
+          renderer.pipe.texture.diffuse_layout.get());
+      if (!diffuse_set) {
         continue;
       }
 
-      const auto key =
-          hash_combine({command.diffuse.index(), command.diffuse.generation()});
+      commandbuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics,
+                                       renderer.pipe.texture.layout.get(), 1,
+                                       *diffuse_set, nullptr);
 
-      auto *diffuse_set = RendererImpl::instance()
-                              .frames[RendererImpl::instance().flightframe]
-                              .texture_diffuse_sets.find(key);
-      if (diffuse_set == nullptr) {
-        const auto allocate_info =
-            vk::DescriptorSetAllocateInfo{}
-                .setDescriptorPool(
-                    RendererImpl::instance()
-                        .frames[RendererImpl::instance().flightframe]
-                        .diffuse_pool.get())
-                .setDescriptorSetCount(1)
-                .setSetLayouts(
-                    RendererImpl::instance().pipe.texture.diffuse_layout.get());
+      auto uniform = TextureUniform{};
+      uniform.model = command.location;
+      uniform.view = view;
+      uniform.projection = projection;
 
-        auto allocated =
-            ContextImpl::device().allocateDescriptorSets(allocate_info);
+      set_uniform_lighting(uniform, frame, command.options);
 
-        if (!diffuse->texture.sampler().has_value()) {
-          diffuse->texture.make_sampler();
-        }
+      const auto layout = RendererImpl::instance().pipe.texture.layout.get();
+      const auto set_index = std::uint32_t{0};
+      const auto set =
+          renderer.pipe.texture
+              .modelinfo_sets[RendererImpl::instance().flightframe];
 
-        const auto image_info =
-            vk::DescriptorImageInfo{}
-                .setImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal)
-                .setSampler(diffuse->texture.sampler().value())
-                .setImageView(diffuse->texture.view());
-
-        const std::array<vk::WriteDescriptorSet, 1> writes{
-            vk::WriteDescriptorSet{}
-                .setDstBinding(0)
-                .setDstArrayElement(0)
-                .setDstSet(allocated[0])
-                .setDescriptorCount(1)
-                .setDescriptorType(vk::DescriptorType::eCombinedImageSampler)
-                .setImageInfo(image_info)};
-
-        ContextImpl::device().updateDescriptorSets(writes.size(), writes.data(),
-                                                   0, nullptr);
-
-        RendererImpl::instance()
-            .frames[RendererImpl::instance().flightframe]
-            .texture_diffuse_sets.insert(key, allocated[0]);
-        diffuse_set = RendererImpl::instance()
-                          .frames[RendererImpl::instance().flightframe]
-                          .texture_diffuse_sets.find(key);
-      }
-
-      if (diffuse_set == nullptr) {
-        LOG_ERROR("Not possible to make a descriptorset for diffuse");
+      auto ok = push_and_bind_uniform(commandbuffer, layout, set_index, set,
+                                      uniform_arena, uniform);
+      if (!ok) {
         continue;
-      }
-
-      {
-        const auto layout = RendererImpl::instance().pipe.texture.layout.get();
-        const auto first_set = std::uint32_t{1};
-        const auto sets = std::array{*diffuse_set};
-        commandbuffer.bindDescriptorSets(
-            vk::PipelineBindPoint::eGraphics, layout, first_set,
-            static_cast<std::uint32_t>(sets.size()), sets.data(), 0, nullptr);
-      }
-
-      {
-        std::vector<vk::DeviceSize> offsets = {0};
-        std::vector<vk::Buffer> buffers = {mesh->vertices.buffer()};
-        commandbuffer.bindVertexBuffers(0, 1, buffers.data(), offsets.data());
-      }
-
-      {
-        vk::DeviceSize offset = 0;
-        vk::Buffer buffer = mesh->indices.buffer();
-        commandbuffer.bindIndexBuffer(buffer, offset, vk::IndexType::eUint32);
-      }
-
-      {
-        auto uniform = TextureUniform{};
-        uniform.model = command.location;
-        uniform.view = view_matrix();
-        uniform.projection = projection_matrix();
-
-        auto &hemisphere_lights =
-            RendererImpl::instance()
-                .frames[RendererImpl::instance().flightframe]
-                .hemisphere_lights;
-
-        if (!hemisphere_lights.empty()) {
-          uniform.hemisphere_light = to_uniform(hemisphere_lights[0]);
-        }
-
-        auto &directional_lights =
-            RendererImpl::instance()
-                .frames[RendererImpl::instance().flightframe]
-                .directional_lights;
-
-        if (!directional_lights.empty()) {
-          uniform.directional_light = to_uniform(directional_lights[0]);
-        }
-
-        auto &point_lights = RendererImpl::instance()
-                                 .frames[RendererImpl::instance().flightframe]
-                                 .point_lights;
-
-        const auto point_lights_size =
-            std::min(point_lights.size(), max_point_lights);
-        for (std::size_t i = 0; i < point_lights_size; i++) {
-          uniform.point_lights[i] = to_uniform(point_lights[i]);
-        }
-
-        auto &spot_lights = RendererImpl::instance()
-                                .frames[RendererImpl::instance().flightframe]
-                                .spot_lights;
-
-        const auto spot_lights_size =
-            std::min(spot_lights.size(), max_spot_lights);
-        for (std::size_t i = 0; i < spot_lights_size; i++) {
-          uniform.spot_lights[i] = to_uniform(spot_lights[i]);
-        }
-
-        uniform.fog = to_uniform(
-            command.options.fog.value_or(RendererImpl::instance().default_fog));
-
-        uniform.alpha_cutoff = command.options.alpha_cutoff;
-        uniform.tint = to_vec4(command.options.tint);
-        uniform.uv_offset = command.options.uv_offset;
-        uniform.uv_scale = command.options.uv_scale;
-
-        auto allocation =
-            RendererImpl::instance()
-                .uniform_arenas[RendererImpl::instance().flightframe]
-                .allocate(sizeof(uniform));
-        if (!allocation.has_value()) {
-          LOG_ERROR("Ran out of uniform arena memory");
-          continue;
-        }
-
-        std::memcpy(allocation->ptr, &uniform, sizeof(uniform));
-
-        const auto layout = RendererImpl::instance().pipe.texture.layout.get();
-        const auto first_set = std::uint32_t{0};
-        const auto sets = std::array{
-            RendererImpl::instance()
-                .pipe.texture
-                .modelinfo_sets[RendererImpl::instance().flightframe]};
-        const auto dynamic_offsets =
-            std::array{static_cast<std::uint32_t>(allocation->dynamic_offset)};
-
-        commandbuffer.bindDescriptorSets(
-            vk::PipelineBindPoint::eGraphics, layout, first_set,
-            static_cast<std::uint32_t>(sets.size()), sets.data(),
-            static_cast<std::uint32_t>(dynamic_offsets.size()),
-            dynamic_offsets.data());
       }
 
       commandbuffer.drawIndexed(mesh->indices_count, 1, 0, 0, 0);
     }
 
-    commandbuffer.bindPipeline(
-        vk::PipelineBindPoint::eGraphics,
-        RendererImpl::instance().pipe.animation.pipeline.get());
+    commandbuffer.bindPipeline(vk::PipelineBindPoint::eGraphics,
+                               renderer.pipe.texture.cutout_pipeline.get());
 
-    auto &drawanimation = RendererImpl::instance()
-                              .frames[RendererImpl::instance().flightframe]
-                              .drawanimation;
-    for (auto &command : drawanimation) {
+    for (auto &command : frame.drawtexture) {
+      if (command.options.render_mode != RenderMode::Cutout) {
+        continue;
+      }
+
       auto *mesh = ResourcesImpl::instance().get(command.mesh);
       if (!mesh) {
-
         LOG_ERROR("Got invalid mesh in draw commands");
         continue;
       }
 
-      auto *diffuse = ResourcesImpl::instance().get(command.diffuse);
-      if (!diffuse) {
+      bind_mesh(*mesh, commandbuffer);
 
-        LOG_ERROR("Got invalid diffuse in draw commands");
+      auto diffuse_set = get_diffuse_set(
+          command.diffuse, frame.texture_diffuse_sets, frame.diffuse_pool.get(),
+          renderer.pipe.texture.diffuse_layout.get());
+      if (!diffuse_set) {
         continue;
       }
 
-      const auto key =
-          hash_combine({command.diffuse.index(), command.diffuse.generation()});
+      commandbuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics,
+                                       renderer.pipe.texture.layout.get(), 1,
+                                       *diffuse_set, nullptr);
 
-      auto *diffuse_set = RendererImpl::instance()
-                              .frames[RendererImpl::instance().flightframe]
-                              .animation_diffuse_sets.find(key);
-      if (diffuse_set == nullptr) {
-        const auto allocate_info =
-            vk::DescriptorSetAllocateInfo{}
-                .setDescriptorPool(
-                    RendererImpl::instance()
-                        .frames[RendererImpl::instance().flightframe]
-                        .diffuse_pool.get())
-                .setDescriptorSetCount(1)
-                .setSetLayouts(RendererImpl::instance()
-                                   .pipe.animation.diffuse_layout.get());
+      auto uniform = TextureUniform{};
+      uniform.model = command.location;
+      uniform.view = view;
+      uniform.projection = projection;
 
-        auto allocated =
-            ContextImpl::device().allocateDescriptorSets(allocate_info);
+      set_uniform_lighting(uniform, frame, command.options);
 
-        if (!diffuse->texture.sampler().has_value()) {
-          diffuse->texture.make_sampler();
-        }
+      const auto layout = RendererImpl::instance().pipe.texture.layout.get();
+      const auto set_index = std::uint32_t{0};
+      const auto set =
+          renderer.pipe.texture
+              .modelinfo_sets[RendererImpl::instance().flightframe];
 
-        const auto image_info =
-            vk::DescriptorImageInfo{}
-                .setImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal)
-                .setSampler(diffuse->texture.sampler().value())
-                .setImageView(diffuse->texture.view());
-
-        const std::array<vk::WriteDescriptorSet, 1> writes{
-            vk::WriteDescriptorSet{}
-                .setDstBinding(0)
-                .setDstArrayElement(0)
-                .setDstSet(allocated[0])
-                .setDescriptorCount(1)
-                .setDescriptorType(vk::DescriptorType::eCombinedImageSampler)
-                .setImageInfo(image_info)};
-
-        ContextImpl::device().updateDescriptorSets(writes.size(), writes.data(),
-                                                   0, nullptr);
-
-        RendererImpl::instance()
-            .frames[RendererImpl::instance().flightframe]
-            .animation_diffuse_sets.insert(key, allocated[0]);
-        diffuse_set = RendererImpl::instance()
-                          .frames[RendererImpl::instance().flightframe]
-                          .animation_diffuse_sets.find(key);
-      }
-
-      if (diffuse_set == nullptr) {
-        LOG_ERROR("Not possible to make a descriptorset for diffuse");
+      auto ok = push_and_bind_uniform(commandbuffer, layout, set_index, set,
+                                      uniform_arena, uniform);
+      if (!ok) {
         continue;
       }
 
-      {
-        const auto layout =
-            RendererImpl::instance().pipe.animation.layout.get();
-        const auto first_set = std::uint32_t{1};
-        const auto sets = std::array{*diffuse_set};
-        commandbuffer.bindDescriptorSets(
-            vk::PipelineBindPoint::eGraphics, layout, first_set,
-            static_cast<std::uint32_t>(sets.size()), sets.data(), 0, nullptr);
+      commandbuffer.drawIndexed(mesh->indices_count, 1, 0, 0, 0);
+    }
+
+    commandbuffer.bindPipeline(vk::PipelineBindPoint::eGraphics,
+                               renderer.pipe.animation.pipeline.get());
+
+    for (auto &command : frame.drawanimation) {
+      auto *mesh = ResourcesImpl::instance().get(command.mesh);
+      if (!mesh) {
+        LOG_ERROR("Got invalid mesh in draw commands");
+        continue;
       }
 
-      {
-        std::vector<vk::DeviceSize> offsets = {0};
-        std::vector<vk::Buffer> buffers = {mesh->vertices.buffer()};
-        commandbuffer.bindVertexBuffers(0, 1, buffers.data(), offsets.data());
+      bind_mesh(*mesh, commandbuffer);
+
+      auto diffuse_set =
+          get_diffuse_set(command.diffuse, frame.animation_diffuse_sets,
+                          frame.diffuse_pool.get(),
+                          renderer.pipe.animation.diffuse_layout.get());
+      if (!diffuse_set) {
+        continue;
       }
 
-      {
-        vk::DeviceSize offset = 0;
-        vk::Buffer buffer = mesh->indices.buffer();
-        commandbuffer.bindIndexBuffer(buffer, offset, vk::IndexType::eUint32);
-      }
+      commandbuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics,
+                                       renderer.pipe.animation.layout.get(), 1,
+                                       *diffuse_set, nullptr);
 
-      {
-        auto uniform = AnimatedUniform{};
-        uniform.model = command.location;
-        uniform.view = view_matrix();
-        uniform.projection = projection_matrix();
+      auto uniform = AnimatedUniform{};
+      uniform.model = command.location;
+      uniform.view = view;
+      uniform.projection = projection;
+      set_uniform_lighting(uniform, frame, command.options);
+      set_uniform_animation_bones(uniform, command.bone_matrices);
 
-        auto &hemisphere_lights =
-            RendererImpl::instance()
-                .frames[RendererImpl::instance().flightframe]
-                .hemisphere_lights;
+      const auto set =
+          pipe.animation.modelinfo_sets[RendererImpl::instance().flightframe];
 
-        if (!hemisphere_lights.empty()) {
-          uniform.hemisphere_light = to_uniform(hemisphere_lights[0]);
-        }
-
-        auto &directional_lights =
-            RendererImpl::instance()
-                .frames[RendererImpl::instance().flightframe]
-                .directional_lights;
-
-        if (!directional_lights.empty()) {
-          uniform.directional_light = to_uniform(directional_lights[0]);
-        }
-
-        auto &point_lights = RendererImpl::instance()
-                                 .frames[RendererImpl::instance().flightframe]
-                                 .point_lights;
-
-        const auto point_lights_size =
-            std::min(point_lights.size(), max_point_lights);
-        for (std::size_t i = 0; i < point_lights_size; i++) {
-          uniform.point_lights[i] = to_uniform(point_lights[i]);
-        }
-
-        for (std::size_t curr_bone = 0;
-             curr_bone <
-             std::min(max_animation_bones, command.bone_matrices.size());
-             curr_bone++) {
-          uniform.animation_bones[curr_bone] = command.bone_matrices[curr_bone];
-        }
-
-        auto &spot_lights = RendererImpl::instance()
-                                .frames[RendererImpl::instance().flightframe]
-                                .spot_lights;
-
-        const auto spot_lights_size =
-            std::min(spot_lights.size(), max_spot_lights);
-        for (std::size_t i = 0; i < spot_lights_size; i++) {
-          uniform.spot_lights[i] = to_uniform(spot_lights[i]);
-        }
-
-        uniform.fog = to_uniform(
-            command.options.fog.value_or(RendererImpl::instance().default_fog));
-
-        uniform.alpha_cutoff = command.options.alpha_cutoff;
-        uniform.tint = to_vec4(command.options.tint);
-        uniform.uv_offset = command.options.uv_offset;
-        uniform.uv_scale = command.options.uv_scale;
-
-        auto allocation =
-            RendererImpl::instance()
-                .uniform_arenas[RendererImpl::instance().flightframe]
-                .allocate(sizeof(uniform));
-        if (!allocation.has_value()) {
-          LOG_ERROR("Ran out of uniform arena memory");
-          continue;
-        }
-
-        std::memcpy(allocation->ptr, &uniform, sizeof(uniform));
-
-        const auto layout =
-            RendererImpl::instance().pipe.animation.layout.get();
-        const auto first_set = std::uint32_t{0};
-        const auto sets = std::array{
-            RendererImpl::instance()
-                .pipe.animation
-                .modelinfo_sets[RendererImpl::instance().flightframe]};
-        const auto dynamic_offsets =
-            std::array{static_cast<std::uint32_t>(allocation->dynamic_offset)};
-
-        commandbuffer.bindDescriptorSets(
-            vk::PipelineBindPoint::eGraphics, layout, first_set,
-            static_cast<std::uint32_t>(sets.size()), sets.data(),
-            static_cast<std::uint32_t>(dynamic_offsets.size()),
-            dynamic_offsets.data());
+      auto ok = push_and_bind_uniform(commandbuffer,
+                                      renderer.pipe.animation.layout.get(), 0,
+                                      set, uniform_arena, uniform);
+      if (!ok) {
+        continue;
       }
 
       commandbuffer.drawIndexed(mesh->indices_count, 1, 0, 0, 0);

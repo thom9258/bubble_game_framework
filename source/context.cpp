@@ -27,6 +27,7 @@ auto ContextImpl::destroy() -> void {
   g_instance.reset();
 }
 
+namespace {
 auto stringify(LogType type) {
   switch (type) {
   case LogType::info:
@@ -38,48 +39,6 @@ auto stringify(LogType type) {
   }
 
   std::unreachable();
-}
-
-auto Context::program_path() -> std::optional<std::filesystem::path> {
-  auto *cpath = SDL_GetBasePath();
-  if (cpath == nullptr) {
-    return std::nullopt;
-  }
-
-  const auto path = std::filesystem::path(cpath);
-  SDL_free(cpath);
-  return path;
-}
-
-auto default_log_callback(LogType type, std::string_view msg) -> void {
-  std::println("[{}] {}", stringify(type), msg);
-}
-
-auto GlobalContext::create(const InitializeConfig &config)
-    -> std::unique_ptr<GlobalContext> {
-  auto sdl_flags = SDL_INIT_VIDEO;
-  if (config.options.gamecontroller_support) {
-    sdl_flags |= SDL_INIT_GAMECONTROLLER;
-  }
-
-  if (SDL_Init(sdl_flags) < 0) {
-    LOG_ERROR("Could not init SDL, error {}", SDL_GetError());
-    return nullptr;
-  }
-
-  if (SDL_Vulkan_LoadLibrary(nullptr) < 0) {
-    LOG_ERROR("Could not load SDL Vulkan, error {}", SDL_GetError());
-    SDL_Quit();
-    return nullptr;
-  }
-
-  // make_unique can't reach the private constructor; plain new can, from here.
-  return std::unique_ptr<GlobalContext>(new GlobalContext());
-}
-
-GlobalContext::~GlobalContext() {
-  SDL_Vulkan_UnloadLibrary();
-  SDL_Quit();
 }
 
 auto initialize_window(const InitializeConfig &config) -> bool {
@@ -244,9 +203,9 @@ auto rate_physical_device(vk::PhysicalDevice physical_device,
   std::size_t constexpr gb = 1'000'000'000;
 
   for (std::size_t i = 0; i < memory_properties.memoryHeapCount; i++) {
-    if (memory_properties.memoryHeaps[i].size > vk::DeviceSize(4 * gb)) {
+    if (memory_properties.memoryHeaps[i].size > 4 * gb) {
       score.value() += 300;
-    } else if (memory_properties.memoryHeaps[i].size > vk::DeviceSize(1 * gb)) {
+    } else if (memory_properties.memoryHeaps[i].size > 1 * gb) {
       score.value() += 100;
     }
   }
@@ -365,7 +324,6 @@ auto initialize_queuefamily_index() -> bool {
   return true;
 }
 
-namespace {
 auto has_device_extension(vk::PhysicalDevice device, std::string_view name)
     -> bool {
   const auto available = device.enumerateDeviceExtensionProperties();
@@ -373,7 +331,6 @@ auto has_device_extension(vk::PhysicalDevice device, std::string_view name)
     return std::string_view(p.extensionName.data()) == name;
   });
 }
-} // namespace
 
 auto initialize_device() -> bool {
   std::array<float, 1> constexpr queue_priorities{1.0f};
@@ -403,7 +360,8 @@ auto initialize_device() -> bool {
           .setQueueCreateInfos(deviceQueueCreateInfo)
           .setPEnabledFeatures(&features)
           .setPpEnabledExtensionNames(device_extensions.data())
-          .setEnabledExtensionCount(device_extensions.size());
+          .setEnabledExtensionCount(
+              static_cast<std::uint32_t>(device_extensions.size()));
 
   ContextImpl::instance().m_device =
       ContextImpl::instance().physical_device().createDeviceUnique(
@@ -438,6 +396,50 @@ auto poll_events() -> void {
   }
 
   ContextImpl::instance().events = events;
+}
+
+} // namespace
+
+auto Context::program_path() -> std::optional<std::filesystem::path> {
+  auto *cpath = SDL_GetBasePath();
+  if (cpath == nullptr) {
+    return std::nullopt;
+  }
+
+  const auto path = std::filesystem::path(cpath);
+  SDL_free(cpath);
+  return path;
+}
+
+auto default_log_callback(LogType type, std::string_view msg) -> void {
+  std::println("[{}] {}", stringify(type), msg);
+}
+
+auto GlobalContext::create(const InitializeConfig &config)
+    -> std::unique_ptr<GlobalContext> {
+  auto sdl_flags = SDL_INIT_VIDEO;
+  if (config.options.gamecontroller_support) {
+    sdl_flags |= SDL_INIT_GAMECONTROLLER;
+  }
+
+  if (SDL_Init(sdl_flags) < 0) {
+    LOG_ERROR("Could not init SDL, error {}", SDL_GetError());
+    return nullptr;
+  }
+
+  if (SDL_Vulkan_LoadLibrary(nullptr) < 0) {
+    LOG_ERROR("Could not load SDL Vulkan, error {}", SDL_GetError());
+    SDL_Quit();
+    return nullptr;
+  }
+
+  // make_unique can't reach the private constructor; plain new can, from here.
+  return std::unique_ptr<GlobalContext>(new GlobalContext());
+}
+
+GlobalContext::~GlobalContext() {
+  SDL_Vulkan_UnloadLibrary();
+  SDL_Quit();
 }
 
 auto ContextImpl::begin_frame() -> void { poll_events(); }

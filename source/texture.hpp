@@ -1,13 +1,14 @@
 #pragma once
 
 #include "context.hpp"
+#include <bubble/resources.hpp>
 
 namespace bubble {
 
 class Texture {
 public:
   Texture(vk::Extent2D extent, vk::ImageUsageFlags usage, vk::Format format,
-          vk::ImageAspectFlags aspect);
+          vk::ImageAspectFlags aspect, TextureOptions options = {});
 
   auto memory() -> vk::DeviceMemory;
 
@@ -15,16 +16,13 @@ public:
 
   auto image() -> vk::Image;
 
-  auto make_sampler() -> void;
-
-  auto sampler() -> std::optional<vk::Sampler>;
+  auto sampler() -> vk::Sampler;
 
 private:
   vk::UniqueImage _image;
   vk::UniqueImageView _view;
   vk::UniqueDeviceMemory _memory;
-
-  std::optional<vk::UniqueSampler> _sampler;
+  vk::UniqueSampler _sampler;
 };
 
 } // namespace bubble

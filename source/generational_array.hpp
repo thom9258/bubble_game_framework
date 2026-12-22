@@ -68,8 +68,8 @@ public:
 
 private:
   [[nodiscard]]
-  constexpr auto find_empty_entry_index() -> std::optional<std::size_t> {
-    for (std::size_t i = 0; i < N; i++) {
+  constexpr auto find_empty_entry_index() -> std::optional<std::uint32_t> {
+    for (std::uint32_t i = 0; i < N; i++) {
       Entry &entry = _entries[i];
       if (!entry.value.has_value()) {
         return i;

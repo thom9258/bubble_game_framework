@@ -23,7 +23,8 @@ int main(int argc, char **argv) {
   init_timer.start();
   auto config = bubble::InitializeConfig{};
   config.height = 600;
-  config.width = config.height * (4.0f / 3.0f);
+  config.width = static_cast<int>(static_cast<float>(config.height) *
+                                            (4.0f / 3.0f));
   config.options.graphics_validation = true;
   config.options.presentation_mode = bubble::PresentationMode::VSync;
 
@@ -114,8 +115,6 @@ int main(int argc, char **argv) {
   }
 
   auto tree = bubble::Model{std::move(*tree_scene), std::move(*tree_tree)};
-
-  std::println("Tree Texture count: {}", tree.scene.materials.size());
 
   auto camera = bubble::Camera(glm::vec3(0.0f, 0.0f, -10.0f),
                                glm::vec3(0.0f, 0.0f, 1.0f));
