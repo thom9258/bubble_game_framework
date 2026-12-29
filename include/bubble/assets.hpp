@@ -77,7 +77,7 @@ private:
   std::uint32_t _generation;
 };
 
-class Resources {
+class Assets {
 public:
   [[nodiscard]]
   static auto create_mesh(std::span<const Vertex> vertices,
@@ -126,7 +126,7 @@ public:
   static auto default_texture() -> TextureRef;
 
 private:
-  Resources() = delete;
+  Assets() = delete;
 };
 
 } // namespace bubble

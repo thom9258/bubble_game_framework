@@ -1,11 +1,10 @@
 #pragma once
 
-#include <bubble/resources.hpp>
+#include <bubble/assets.hpp>
 
 #include "defs.hpp"
 #include "generational_array.hpp"
 #include "gpu_buffer.hpp"
-#include "stb.hpp"
 #include "texture.hpp"
 
 namespace bubble {
@@ -31,10 +30,10 @@ struct TextureSource {
   Texture texture;
 };
 
-class ResourcesImpl {
+class AssetsImpl {
 public:
-  friend Resources;
-  static auto instance() -> ResourcesImpl &;
+  friend Assets;
+  static auto instance() -> AssetsImpl &;
 
   [[nodiscard]]
   static auto initialize(const InitializeConfig &config) -> bool;
@@ -59,7 +58,7 @@ public:
   std::optional<TextureRef> default_texture;
 
 private:
-  ResourcesImpl() = default;
+  AssetsImpl() = default;
 };
 
 } // namespace bubble

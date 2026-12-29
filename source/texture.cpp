@@ -1,7 +1,7 @@
 #include "texture.hpp"
 #include "context.hpp"
 
-#include <bubble/resources.hpp>
+#include <bubble/assets.hpp>
 #include <vulkan/vulkan_enums.hpp>
 #include <vulkan/vulkan_structs.hpp>
 

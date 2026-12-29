@@ -1,8 +1,7 @@
-#include "resources.hpp"
+#include "assets.hpp"
 
 #include <bubble/renderer.hpp>
 #include <bubble/bubble.hpp>
-#include <bubble/resources.hpp>
 #include "context.hpp"
 #include "direct_buffer.hpp"
 
@@ -160,9 +159,9 @@ auto checkerboard_bitmap() -> Bitmap {
 
 auto initialize_defaults() -> bool {
   auto bitmap = checkerboard_bitmap();
-  ResourcesImpl::instance().default_texture = Resources::create_texture(bitmap);
-  ResourcesImpl::instance().default_mesh =
-      Resources::primitive_box(1.0f, 1.0f, 1.0f);
+  AssetsImpl::instance().default_texture = Assets::create_texture(bitmap);
+  AssetsImpl::instance().default_mesh =
+      Assets::primitive_box(1.0f, 1.0f, 1.0f);
   return true;
 }
 
@@ -180,17 +179,17 @@ auto create_animated_vertex(Vertex vertex, BoneVertex bone_vertex)
 
 } // namespace
 
-static std::unique_ptr<ResourcesImpl> m_instance{nullptr};
+static std::unique_ptr<AssetsImpl> m_instance{nullptr};
 
-auto ResourcesImpl::instance() -> ResourcesImpl & { return *m_instance; }
+auto AssetsImpl::instance() -> AssetsImpl & { return *m_instance; }
 
-auto Resources::primitive_box(float width, float height, float depth)
+auto Assets::primitive_box(float width, float height, float depth)
     -> std::optional<MeshRef> {
   const auto data = box_mesh_data(width, height, depth);
   return create_mesh(data.vertices, data.indices);
 }
 
-auto Resources::primitive_sphere(float radius, std::uint32_t segments,
+auto Assets::primitive_sphere(float radius, std::uint32_t segments,
                                  std::uint32_t rings)
     -> std::optional<MeshRef> {
   const auto data = capsule_mesh_data(radius, radius * 2.0f, segments,
@@ -198,7 +197,7 @@ auto Resources::primitive_sphere(float radius, std::uint32_t segments,
   return create_mesh(data.vertices, data.indices);
 }
 
-auto Resources::primitive_capsule(float radius, float height,
+auto Assets::primitive_capsule(float radius, float height,
                                   std::uint32_t segments,
                                   std::uint32_t hemisphere_rings)
     -> std::optional<MeshRef> {
@@ -208,12 +207,12 @@ auto Resources::primitive_capsule(float radius, float height,
 }
 
 [[nodiscard]]
-auto ResourcesImpl::initialize(const InitializeConfig &) -> bool {
+auto AssetsImpl::initialize(const InitializeConfig &) -> bool {
   if (m_instance != nullptr) {
     destroy();
   }
 
-  m_instance.reset(new ResourcesImpl);
+  m_instance.reset(new AssetsImpl);
 
   if (!initialize_defaults()) {
     return false;
@@ -222,7 +221,7 @@ auto ResourcesImpl::initialize(const InitializeConfig &) -> bool {
   return true;
 }
 
-auto ResourcesImpl::destroy() -> void {
+auto AssetsImpl::destroy() -> void {
   if (m_instance == nullptr) {
     return;
   }
@@ -232,15 +231,15 @@ auto ResourcesImpl::destroy() -> void {
   m_instance.reset();
 }
 
-auto ResourcesImpl::get(MeshRef ref) -> MeshSource * {
+auto AssetsImpl::get(MeshRef ref) -> MeshSource * {
   return mesh_sources.get(Ref(ref.index(), ref.generation()));
 }
 
-auto ResourcesImpl::get(AnimatedMeshRef ref) -> AnimatedMeshSource * {
+auto AssetsImpl::get(AnimatedMeshRef ref) -> AnimatedMeshSource * {
   return animated_mesh_sources.get(Ref(ref.index(), ref.generation()));
 }
 
-auto ResourcesImpl::get(TextureRef ref) -> TextureSource * {
+auto AssetsImpl::get(TextureRef ref) -> TextureSource * {
   return texture_sources.get(Ref(ref.index(), ref.generation()));
 }
 
@@ -267,7 +266,7 @@ auto TextureRef::index() const -> std::uint32_t { return _index; }
 
 auto TextureRef::generation() const -> std::uint32_t { return _generation; }
 
-auto Resources::create_mesh(std::span<const Vertex> vertices,
+auto Assets::create_mesh(std::span<const Vertex> vertices,
                             std::span<const Index> indices)
     -> std::optional<MeshRef> {
   const auto vertices_stager_usage = vk::BufferUsageFlagBits::eTransferSrc |
@@ -315,7 +314,7 @@ auto Resources::create_mesh(std::span<const Vertex> vertices,
     return std::nullopt;
   }
 
-  auto ref = ResourcesImpl::instance().mesh_sources.add(
+  auto ref = AssetsImpl::instance().mesh_sources.add(
       MeshSource(std::move(vertices_buffer), std::move(indices_buffer),
                  static_cast<std::uint32_t>(indices.size())));
 
@@ -326,13 +325,13 @@ auto Resources::create_mesh(std::span<const Vertex> vertices,
   return MeshRef(ref->index(), ref->generation());
 }
 
-auto Resources::destroy_mesh(MeshRef ref) -> void {
-  ResourcesImpl::instance().mesh_sources.remove(
+auto Assets::destroy_mesh(MeshRef ref) -> void {
+  AssetsImpl::instance().mesh_sources.remove(
       Ref(ref.index(), ref.generation()));
 }
 
 [[nodiscard]]
-auto Resources::create_animated_mesh(std::span<const Vertex> vertices,
+auto Assets::create_animated_mesh(std::span<const Vertex> vertices,
                                      std::span<const BoneVertex> bone_vertices,
                                      std::span<const Index> indices)
     -> std::optional<AnimatedMeshRef> {
@@ -345,7 +344,7 @@ auto Resources::create_animated_mesh(std::span<const Vertex> vertices,
   return create_animated_mesh(animated_vertices, indices);
 }
 
-auto Resources::create_animated_mesh(std::span<const AnimatedVertex> vertices,
+auto Assets::create_animated_mesh(std::span<const AnimatedVertex> vertices,
                                      std::span<const Index> indices)
     -> std::optional<AnimatedMeshRef> {
   const auto vertices_stager_usage = vk::BufferUsageFlagBits::eTransferSrc |
@@ -393,7 +392,7 @@ auto Resources::create_animated_mesh(std::span<const AnimatedVertex> vertices,
     return std::nullopt;
   }
 
-  auto ref = ResourcesImpl::instance().animated_mesh_sources.add(
+  auto ref = AssetsImpl::instance().animated_mesh_sources.add(
       AnimatedMeshSource(std::move(vertices_buffer), std::move(indices_buffer),
                          static_cast<std::uint32_t>(indices.size())));
 
@@ -404,12 +403,12 @@ auto Resources::create_animated_mesh(std::span<const AnimatedVertex> vertices,
   return AnimatedMeshRef(ref->index(), ref->generation());
 }
 
-auto Resources::destroy_animated_mesh(AnimatedMeshRef ref) -> void {
-  ResourcesImpl::instance().animated_mesh_sources.remove(
+auto Assets::destroy_animated_mesh(AnimatedMeshRef ref) -> void {
+  AssetsImpl::instance().animated_mesh_sources.remove(
       Ref(ref.index(), ref.generation()));
 }
 
-auto Resources::create_texture(Bitmap &bitmap, TextureOptions options)
+auto Assets::create_texture(Bitmap &bitmap, TextureOptions options)
     -> std::optional<TextureRef> {
 
   const auto stager_usage = vk::BufferUsageFlagBits::eTransferSrc |
@@ -511,7 +510,7 @@ auto Resources::create_texture(Bitmap &bitmap, TextureOptions options)
     return std::nullopt;
   }
 
-  auto ref = ResourcesImpl::instance().texture_sources.add(
+  auto ref = AssetsImpl::instance().texture_sources.add(
       TextureSource(std::move(texture)));
 
   if (!ref.has_value()) {
@@ -521,19 +520,19 @@ auto Resources::create_texture(Bitmap &bitmap, TextureOptions options)
   return TextureRef(ref->index(), ref->generation());
 }
 
-auto Resources::destroy_texture(TextureRef ref) -> void {
+auto Assets::destroy_texture(TextureRef ref) -> void {
   // TODO: This is a very bad fix for deleting stuff that is still in use.
   ContextImpl::device().waitIdle();
-  ResourcesImpl::instance().texture_sources.remove(
+  AssetsImpl::instance().texture_sources.remove(
       Ref(ref.index(), ref.generation()));
 }
 
-auto Resources::default_mesh() -> MeshRef {
-  return ResourcesImpl::instance().default_mesh.value();
+auto Assets::default_mesh() -> MeshRef {
+  return AssetsImpl::instance().default_mesh.value();
 }
 
-auto Resources::default_texture() -> TextureRef {
-  return ResourcesImpl::instance().default_texture.value();
+auto Assets::default_texture() -> TextureRef {
+  return AssetsImpl::instance().default_texture.value();
 }
 
 } // namespace bubble

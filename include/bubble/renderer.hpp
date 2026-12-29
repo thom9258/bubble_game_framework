@@ -4,7 +4,7 @@
 #include <bubble/camera.hpp>
 #include <bubble/color.hpp>
 #include <bubble/internal/glm.hpp>
-#include <bubble/resources.hpp>
+#include <bubble/assets.hpp>
 
 namespace bubble {
 

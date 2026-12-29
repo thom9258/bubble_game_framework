@@ -9,13 +9,13 @@ Things needed to make a simple game for a gamejam (sort of sorted by importance)
 - [X] Texture Pipeline Rendering
 - [X] Lights without shadowcasting
 - [X] Animated Models
-- [ ] Animation bone query and override at Runtime
+- [X] Configurable PS1 effect (wobble + posterization)
+- [X] Drawing with Alpha Modes
+- [ ] Window Resize and Reinitialization of the render pipeline
 - [ ] compile time define overrides of limits
+- [ ] Animation bone query and override at Runtime
 - [ ] Support Library distribution, FetchContent or conan package
 - [ ] 2D sprite rendering for UI
 - [ ] Sound System
-- [ ] Configurable PS1 effect (wobble + posterization)
-- [ ] Drawing with Alpha Modes
-- [ ] Window Resize and Reinitialization of the render pipeline
 - [ ] Presentation must be a task in the render task graph
 - [ ] Simple documentation of the public API

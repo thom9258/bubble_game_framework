@@ -1,5 +1,6 @@
 #include "context.hpp"
 #include "bubble/context.hpp"
+#include "bubble/internal/sdl.hpp"
 
 #include <SDL.h>
 #include <SDL2/SDL_filesystem.h>
@@ -45,8 +46,8 @@ auto initialize_window(const InitializeConfig &config) -> bool {
   constexpr auto pos_x = int{SDL_WINDOWPOS_CENTERED};
   constexpr auto pos_y = int{SDL_WINDOWPOS_CENTERED};
   constexpr auto flags = 0 | SDL_WINDOW_VULKAN | SDL_WINDOW_SHOWN;
-  auto width = config.width;
-  auto height = config.height;
+  auto width = config.extent.width;
+  auto height = config.extent.height;
 
   auto bounds = SDL_Rect{};
   if (SDL_GetDisplayUsableBounds(0, &bounds) == 0) {
@@ -388,7 +389,7 @@ auto initialize_commandpool() -> bool {
   return true;
 }
 
-auto poll_events() -> void {
+auto poll_sdl_events() -> void {
   auto events = std::vector<SDL_Event>{};
   auto current = SDL_Event{};
   while (SDL_PollEvent(&current)) {
@@ -396,6 +397,40 @@ auto poll_events() -> void {
   }
 
   ContextImpl::instance().events = events;
+}
+
+auto handle_sdl_events() -> void {
+  auto &context = ContextImpl::instance();
+  context.resized = std::nullopt;
+
+  for (const auto &event : context.events) {
+    switch (event.type) {
+    case SDL_QUIT:
+      context.requested_close = true;
+      break;
+    case SDL_WINDOWEVENT:
+      switch (event.window.event) {
+      case SDL_WINDOWEVENT_CLOSE:
+        context.requested_close = true;
+        break;
+      case SDL_WINDOWEVENT_SIZE_CHANGED: {
+        auto width = int{0};
+        auto height = int{0};
+        SDL_Vulkan_GetDrawableSize(context.window.get(), &width, &height);
+        context.window_extent =
+            vk::Extent2D{static_cast<std::uint32_t>(width),
+                         static_cast<std::uint32_t>(height)};
+        context.resized.emplace(width, height);
+        break;
+      }
+      default:
+        break;
+      }
+      break;
+    default:
+      break;
+    }
+  }
 }
 
 } // namespace
@@ -442,7 +477,10 @@ GlobalContext::~GlobalContext() {
   SDL_Quit();
 }
 
-auto ContextImpl::begin_frame() -> void { poll_events(); }
+auto ContextImpl::begin_frame() -> void {
+  poll_sdl_events();
+  handle_sdl_events();
+}
 
 auto ContextImpl::initialize(const InitializeConfig &config) -> bool {
   if (g_instance != nullptr) {

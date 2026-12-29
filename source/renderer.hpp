@@ -13,6 +13,7 @@
 #include "uniform_arena.hpp"
 
 #include <cstddef>
+#include <vulkan/vulkan_enums.hpp>
 
 namespace bubble {
 
@@ -46,12 +47,15 @@ public:
   [[nodiscard]]
   static auto initialize(const InitializeConfig &config) -> bool;
 
+  static auto reinitialize() -> void;
+
   static auto destroy() -> void;
 
   static auto begin_frame() -> void;
 
   static auto end_frame() -> void;
 
+  vk::PresentModeKHR present_mode{vk::PresentModeKHR::eFifo};
   Timer deltatime_timer;
   double deltatime{0};
   double fixed_update_max_safe_deltatime{0.25};

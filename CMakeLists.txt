@@ -75,7 +75,7 @@ set(SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/source/renderer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/camera.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/timer.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/source/resources.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/source/assets.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/direct_buffer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/gpu_buffer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/texture.cpp

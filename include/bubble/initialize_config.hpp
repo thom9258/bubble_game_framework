@@ -11,14 +11,23 @@ using LogCallback = void (*)(LogType, std::string_view);
 
 enum class PresentationMode { VSync, Uncapped, LowLatency };
 
+enum class WindowMode { Static, Resizeable };
+
+template <typename T, T Init, typename Tag> struct Extent {
+  T width{Init};
+  T height{Init};
+};
+
+using InitializeExtent = Extent<std::int32_t, 0, struct InitializeExtentTag>;
+
 struct InitializeConfig {
-  std::int32_t width{480};
-  std::int32_t height{320};
+  InitializeExtent extent{480, 320};
   std::string name{"bubble"};
 
   struct {
     std::optional<LogCallback> log_callback;
     bool graphics_validation{false};
+    WindowMode window_size_mode{WindowMode::Resizeable};
     PresentationMode presentation_mode{PresentationMode::VSync};
     bool gamecontroller_support{true};
     std::uint32_t fixed_update_rate{60};

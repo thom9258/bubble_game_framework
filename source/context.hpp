@@ -1,8 +1,9 @@
 #pragma once
 
-#include <bubble/initialize_config.hpp>
 #include <bubble/context.hpp>
+#include <bubble/initialize_config.hpp>
 
+#include "bubble/bubble.hpp"
 #include "sdl_vulkan.hpp"
 
 #include <bitset>
@@ -14,7 +15,7 @@
 
 #define LOG_INFO(MSG, ...)                                                     \
   bubble::ContextImpl::instance().logcallback(LogType::info,                   \
-                                              std::format(MSG, ##__VA_ARGS__)) 
+                                              std::format(MSG, ##__VA_ARGS__))
 
 #define LOG_WARN(MSG, ...)                                                     \
   bubble::ContextImpl::instance().logcallback(LogType::warn,                   \
@@ -62,7 +63,6 @@ public:
   static auto destroy() -> void;
 
   static auto begin_frame() -> void;
-
 
   static auto instance() -> ContextImpl &;
 
@@ -113,6 +113,9 @@ public:
   SDLWindowPtr window{nullptr};
   std::vector<SDL_Event> events{};
   bool requested_close{false};
+  bool hidden{false};
+  std::optional<NewWindowExtent> resized;
+
   vk::UniqueInstance vkinstance;
   vk::UniqueSurfaceKHR surface;
   vk::PhysicalDevice m_physical_device;

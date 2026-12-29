@@ -1,7 +1,7 @@
 #pragma once
 
 #include "context.hpp"
-#include <bubble/resources.hpp>
+#include <bubble/assets.hpp>
 
 namespace bubble {
 

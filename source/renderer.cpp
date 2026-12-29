@@ -1,11 +1,12 @@
 #include "renderer.hpp"
+#include <bubble/bubble.hpp>
 #include <bubble/context.hpp>
 #include <bubble/initialize_config.hpp>
 #include <bubble/renderer.hpp>
 
 #include "context.hpp"
 #include "flat_sorted_set.hpp"
-#include "resources.hpp"
+#include "assets.hpp"
 #include "texture_pipeline.hpp"
 #include "uniform_arena.hpp"
 
@@ -152,7 +153,7 @@ auto initialize_swapchain(const InitializeConfig &config) -> bool {
   RendererImpl::instance().swapchain_format =
       get_best_swapchain_surface_format(available_surface_formats);
 
-  const auto present_mode =
+  RendererImpl::instance().present_mode =
       choose_present_mode(config.options.presentation_mode);
 
   const auto supports_identity =
@@ -202,7 +203,7 @@ auto initialize_swapchain(const InitializeConfig &config) -> bool {
           .setClipped(true)
           .setPreTransform(preTransform)
           .setCompositeAlpha(compositeAlpha)
-          .setPresentMode(present_mode)
+          .setPresentMode(RendererImpl::instance().present_mode)
           .setImageSharingMode(vk::SharingMode::eExclusive);
 
   RendererImpl::instance().swapchain =
@@ -1158,19 +1159,26 @@ static void imgui_check_vk_result(VkResult err) {
 auto initialize_imgui() -> bool {
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
-  ImGui::GetIO().ConfigFlags |=
-      ImGuiConfigFlags_NavEnableKeyboard; // Enable Keyboard Controls
-  ImGui::GetIO().ConfigFlags |=
-      ImGuiConfigFlags_NavEnableGamepad; // Enable Gamepad Controls
+
+  // Enable Keyboard Controls
+  ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+
+  // Enable Gamepad Controls
+  ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+
+  // Disable layout caching
+  ImGui::GetIO().IniFilename = nullptr;
+
   ImGui::StyleColorsDark();
 
-  // TODO: this is a bug if we play on something other than display 0, somehow
-  // get display index and pass here.
-  float main_scale = ImGui_ImplSDL2_GetContentScaleForDisplay(0) *
+  // Use the scale of the display the window is currently on.
+  float font_scale = ImGui_ImplSDL2_GetContentScaleForWindow(
+                         ContextImpl::instance().window.get()) *
                      RendererImpl::instance().pipe.imgui.ui_scale;
+
   ImGuiStyle &style = ImGui::GetStyle();
-  style.ScaleAllSizes(main_scale);
-  style.FontScaleDpi = main_scale;
+  style.ScaleAllSizes(font_scale);
+  style.FontScaleDpi = font_scale;
 
   auto const pool_sizes = std::vector<vk::DescriptorPoolSize>{
       vk::DescriptorPoolSize{}
@@ -1413,7 +1421,7 @@ auto get_diffuse_set(TextureRef ref, FlatSortedSet<vk::DescriptorSet> &cache,
     return *cached;
   }
 
-  auto *diffuse = ResourcesImpl::instance().get(ref);
+  auto *diffuse = AssetsImpl::instance().get(ref);
   if (!diffuse) {
     LOG_ERROR("Got invalid diffuse in draw commands");
     return std::nullopt;
@@ -1541,64 +1549,165 @@ auto RendererImpl::initialize(const InitializeConfig &config) -> bool {
   return true;
 }
 
-auto RendererImpl::begin_frame() -> void {
+namespace {
 
-  if (RendererImpl::instance().swapchain_dirty) {
-    LOG_WARN("Swapchain was dirty, but resizing is not implemented yet");
-    RendererImpl::instance().swapchain_dirty = false;
+auto choose_composite_alpha(vk::CompositeAlphaFlagsKHR supported)
+    -> vk::CompositeAlphaFlagBitsKHR {
+  constexpr auto preferred = std::array{
+      vk::CompositeAlphaFlagBitsKHR::eOpaque,
+      vk::CompositeAlphaFlagBitsKHR::eInherit,
+      vk::CompositeAlphaFlagBitsKHR::ePreMultiplied,
+      vk::CompositeAlphaFlagBitsKHR::ePostMultiplied,
+  };
+
+  for (const auto mode : preferred) {
+    if (supported & mode) {
+      return mode;
+    }
   }
 
-  RendererImpl::instance().frame_acquired =
-      wait_for_next_frame() == RenderFrame::Yes;
+  return vk::CompositeAlphaFlagBitsKHR::eOpaque;
+}
+
+auto recreate_swapchain(vk::SwapchainKHR old_swapchain) -> bool {
+  const auto window_capabilities =
+      ContextImpl::physical_device().getSurfaceCapabilitiesKHR(
+          ContextImpl::instance().surface.get());
+
+  auto &renderer = RendererImpl::instance();
+
+  const auto supports_identity =
+      static_cast<bool>(window_capabilities.supportedTransforms &
+                        vk::SurfaceTransformFlagBitsKHR::eIdentity);
+
+  const auto pre_transform = (supports_identity)
+                                 ? vk::SurfaceTransformFlagBitsKHR::eIdentity
+                                 : window_capabilities.currentTransform;
+
+  const auto composite_alpha =
+      choose_composite_alpha(window_capabilities.supportedCompositeAlpha);
+
+  auto extent = window_capabilities.currentExtent;
+  if (extent.width ==
+      std::numeric_limits<std::uint32_t>::max()) { // Wayland: we pick
+    const auto window = ContextImpl::instance().window_extent;
+    extent.width =
+        std::clamp(window.width, window_capabilities.minImageExtent.width,
+                   window_capabilities.maxImageExtent.width);
+    extent.height =
+        std::clamp(window.height, window_capabilities.minImageExtent.height,
+                   window_capabilities.maxImageExtent.height);
+  }
+
+  if (extent.width == 0 || extent.height == 0) {
+    return false; // minimized meanwhile, stays dirty
+  }
+
+  renderer.swapchain_extent = extent;
+
+  const auto create_info =
+      vk::SwapchainCreateInfoKHR{}
+          .setFlags(vk::SwapchainCreateFlagsKHR())
+          .setSurface(ContextImpl::instance().surface.get())
+          .setMinImageCount(
+              static_cast<std::uint32_t>(renderer.swapchain_images.size()))
+          .setImageFormat(renderer.swapchain_format.format)
+          .setImageColorSpace(renderer.swapchain_format.colorSpace)
+          .setImageExtent(renderer.swapchain_extent)
+          .setImageArrayLayers(1)
+          .setImageUsage(vk::ImageUsageFlagBits::eColorAttachment |
+                         vk::ImageUsageFlagBits::eTransferSrc |
+                         vk::ImageUsageFlagBits::eTransferDst |
+                         vk::ImageUsageFlagBits::eSampled)
+          .setClipped(true)
+          .setPreTransform(pre_transform)
+          .setCompositeAlpha(composite_alpha)
+          .setPresentMode(RendererImpl::instance().present_mode)
+          .setImageSharingMode(vk::SharingMode::eExclusive)
+          .setOldSwapchain(old_swapchain);
+
+  renderer.swapchain =
+      ContextImpl::device().createSwapchainKHRUnique(create_info, nullptr);
+
+  return true;
+}
+
+auto recreate_present_resources() -> bool {
+  RendererImpl::instance().render_finished.clear();
+  for (vk::UniqueSemaphore &semaphore :
+       RendererImpl::instance().render_finished) {
+    semaphore = ContextImpl::device().createSemaphoreUnique(
+        vk::SemaphoreCreateInfo{}, nullptr);
+  }
+
+  return true;
+}
+
+auto initialize_mainpass_framebuffers() -> bool { return true; }
+
+} // namespace
+
+auto RendererImpl::reinitialize() -> void {
+  auto &renderer = RendererImpl::instance();
+  ContextImpl::device().waitIdle();
+
+  if (!recreate_swapchain(
+          renderer.swapchain.get()) || // old one as oldSwapchain
+      !initialize_swapchain_images() ||
+      !initialize_swapchain_imageviews() ||
+      !recreate_present_resources() ||       // render_finished + presentbuffers
+      !initialize_mainpass_attachments() ||  // with clear() first
+      !initialize_mainpass_framebuffers()) { // with clear() first
+    LOG_ERROR("Could not recreate swapchain");
+    return; // stays dirty, retried next frame
+  }
+
+  ImGui_ImplVulkan_SetMinImageCount(
+      static_cast<std::uint32_t>(renderer.swapchain_images.size()));
+  renderer.swapchain_dirty = false;
+}
+
+auto RendererImpl::begin_frame() -> void {
+  auto &renderer = RendererImpl::instance();
+  auto &frame = renderer.frames[renderer.flightframe];
+
+  const auto extent = ContextImpl::instance().window_extent;
+  const bool can_render =
+      !window_hidden() && extent.width != 0 && extent.height != 0;
+
+  if (can_render && renderer.swapchain_dirty) {
+    reinitialize();
+  }
+
+  renderer.frame_acquired =
+      can_render && (wait_for_next_frame() == RenderFrame::Yes);
 
   ImGui_ImplVulkan_NewFrame();
   ImGui_ImplSDL2_NewFrame();
   ImGui::NewFrame();
   process_events_imgui();
 
-  const auto duration = RendererImpl::instance().deltatime_timer.stop();
-
+  const auto duration = renderer.deltatime_timer.stop();
   if (duration.has_value()) {
-    RendererImpl::instance().deltatime = duration.value().count();
+    renderer.deltatime = duration.value().count();
   } else {
-    RendererImpl::instance().deltatime = 0;
+    renderer.deltatime = 0;
   }
 
-  RendererImpl::instance().deltatime_timer.start();
-  RendererImpl::instance()
-      .frames[RendererImpl::instance().flightframe]
-      .drawflatcolor.clear();
-  RendererImpl::instance()
-      .frames[RendererImpl::instance().flightframe]
-      .drawtexture.clear();
-  RendererImpl::instance()
-      .frames[RendererImpl::instance().flightframe]
-      .drawanimation.clear();
-  RendererImpl::instance()
-      .frames[RendererImpl::instance().flightframe]
-      .hemisphere_lights.clear();
-  RendererImpl::instance()
-      .frames[RendererImpl::instance().flightframe]
-      .directional_lights.clear();
-  RendererImpl::instance()
-      .frames[RendererImpl::instance().flightframe]
-      .point_lights.clear();
-  RendererImpl::instance()
-      .frames[RendererImpl::instance().flightframe]
-      .spot_lights.clear();
+  renderer.deltatime_timer.start();
+  frame.drawflatcolor.clear();
+  frame.drawtexture.clear();
+  frame.drawanimation.clear();
+  frame.hemisphere_lights.clear();
+  frame.directional_lights.clear();
+  frame.point_lights.clear();
+  frame.spot_lights.clear();
 
   // Only reset gpu resources if the frame is ready to be used
-  if (RendererImpl::instance().frame_acquired) {
-    RendererImpl::instance()
-        .frames[RendererImpl::instance().flightframe]
-        .texture_diffuse_sets.reset();
-    RendererImpl::instance()
-        .frames[RendererImpl::instance().flightframe]
-        .animation_diffuse_sets.reset();
-    ContextImpl::device().resetDescriptorPool(
-        RendererImpl::instance()
-            .frames[RendererImpl::instance().flightframe]
-            .diffuse_pool.get());
+  if (renderer.frame_acquired) {
+    frame.texture_diffuse_sets.reset();
+    frame.animation_diffuse_sets.reset();
+    ContextImpl::device().resetDescriptorPool(frame.diffuse_pool.get());
   }
 }
 
@@ -1674,7 +1783,7 @@ auto RendererImpl::end_frame() -> void {
         RendererImpl::instance().pipe.flatcolor.pipeline.get());
 
     for (auto &command : frame.drawflatcolor) {
-      auto *mesh = ResourcesImpl::instance().get(command.mesh);
+      auto *mesh = AssetsImpl::instance().get(command.mesh);
       if (!mesh) {
         // TODO: make it go back to the default mesh
         LOG_ERROR("Got invalid mesh in draw commands");
@@ -1716,7 +1825,7 @@ auto RendererImpl::end_frame() -> void {
         continue;
       }
 
-      auto *mesh = ResourcesImpl::instance().get(command.mesh);
+      auto *mesh = AssetsImpl::instance().get(command.mesh);
       if (!mesh) {
         LOG_ERROR("Got invalid mesh in draw commands");
         continue;
@@ -1765,7 +1874,7 @@ auto RendererImpl::end_frame() -> void {
         continue;
       }
 
-      auto *mesh = ResourcesImpl::instance().get(command.mesh);
+      auto *mesh = AssetsImpl::instance().get(command.mesh);
       if (!mesh) {
         LOG_ERROR("Got invalid mesh in draw commands");
         continue;
@@ -1810,7 +1919,7 @@ auto RendererImpl::end_frame() -> void {
                                renderer.pipe.animation.pipeline.get());
 
     for (auto &command : frame.drawanimation) {
-      auto *mesh = ResourcesImpl::instance().get(command.mesh);
+      auto *mesh = AssetsImpl::instance().get(command.mesh);
       if (!mesh) {
         LOG_ERROR("Got invalid mesh in draw commands");
         continue;

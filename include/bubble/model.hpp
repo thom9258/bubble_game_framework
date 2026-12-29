@@ -2,7 +2,7 @@
 
 #include <bubble/internal/glm.hpp>
 #include <bubble/renderer.hpp>
-#include <bubble/resources.hpp>
+#include <bubble/assets.hpp>
 
 #include <expected>
 #include <string>
@@ -101,7 +101,8 @@ enum class PlayMode {
 
 class Animator {
 public:
-  explicit Animator(const Model &model);
+  Animator() = default;
+  explicit Animator(Model &model);
   auto play(std::string_view clip, PlayMode mode = PlayMode::Loop,
             bool restart = false) -> bool;
   auto update(double dt) -> void;
@@ -109,7 +110,7 @@ public:
   auto bone_matrices() const -> std::span<const glm::mat4>;
 
 private:
-  const Model *_model = nullptr;
+  Model *_model = nullptr;
   std::optional<std::size_t> _clip;
   PlayMode _mode = PlayMode::Loop;
   double _time = 0.0;

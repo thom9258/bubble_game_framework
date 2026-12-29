@@ -3,7 +3,7 @@
 #include "context.hpp"
 #include "input.hpp"
 #include "renderer.hpp"
-#include "resources.hpp"
+#include "assets.hpp"
 
 #include <algorithm>
 
@@ -13,7 +13,7 @@ auto initialize(const InitializeConfig &config) -> bool {
   if (!ContextImpl::initialize(config)) {
     return false;
   }
-  if (!ResourcesImpl::initialize(config)) {
+  if (!AssetsImpl::initialize(config)) {
     destroy();
     return false;
   }
@@ -37,6 +37,21 @@ auto begin_frame() -> void {
 
 auto requested_close() -> bool {
   return ContextImpl::instance().requested_close;
+}
+
+auto window_resized() -> std::optional<NewWindowExtent> {
+  return ContextImpl::instance().resized;
+}
+
+auto window_size() -> WindowExtent {
+  return WindowExtent{
+      static_cast<std::int32_t>(ContextImpl::instance().window_extent.width),
+      static_cast<std::int32_t>(ContextImpl::instance().window_extent.height)};
+}
+
+auto window_hidden() -> bool {
+  const auto flags = SDL_GetWindowFlags(ContextImpl::instance().window.get());
+  return (flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)) != 0;
 }
 
 auto deltatime() -> double { return RendererImpl::instance().deltatime; }
@@ -79,7 +94,7 @@ auto end_frame() -> void { RendererImpl::end_frame(); }
 auto destroy() -> void {
   InputImpl::destroy();
   RendererImpl::destroy();
-  ResourcesImpl::destroy();
+  AssetsImpl::destroy();
   ContextImpl::destroy();
 }
 

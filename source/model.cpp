@@ -808,7 +808,7 @@ auto create_model_tree(GltfScene &scene)
   // --- Textures: one per bitmap (indexed like GltfScene::bitmaps) ----------
   tree.unique_textures.reserve(scene.bitmaps.size());
   for (std::size_t i = 0; i < scene.bitmaps.size(); ++i) {
-    auto texture = Resources::create_texture(scene.bitmaps[i]);
+    auto texture = Assets::create_texture(scene.bitmaps[i]);
     if (!texture) {
       return fail(std::format("failed to create texture for bitmap {}", i));
     }
@@ -822,7 +822,7 @@ auto create_model_tree(GltfScene &scene)
   for (std::size_t i = 0; i < scene.meshes.size(); ++i) {
     const auto &mesh = scene.meshes[i];
 
-    auto texture = Resources::default_texture();
+    auto texture = Assets::default_texture();
     auto options = DrawOptions{};
 
     if (mesh.material) {
@@ -845,7 +845,7 @@ auto create_model_tree(GltfScene &scene)
     }
 
     if (!mesh.bone_vertices.empty()) {
-      auto ref = Resources::create_animated_mesh(
+      auto ref = Assets::create_animated_mesh(
           mesh.vertices, mesh.bone_vertices, mesh.indices);
       if (!ref) {
         return fail(std::format("failed to create animated mesh {}", i));
@@ -853,7 +853,7 @@ auto create_model_tree(GltfScene &scene)
       tree.unique_animated_meshes.push_back(*ref);
       uploaded.push_back({std::nullopt, *ref, texture, options});
     } else {
-      auto ref = Resources::create_mesh(mesh.vertices, mesh.indices);
+      auto ref = Assets::create_mesh(mesh.vertices, mesh.indices);
       if (!ref) {
         return fail(std::format("failed to create mesh {}", i));
       }
@@ -873,13 +873,13 @@ auto create_model_tree(GltfScene &scene)
 
 auto destroy_model_tree(ModelTree &tree) -> void {
   for (const auto &mesh : tree.unique_meshes) {
-    Resources::destroy_mesh(mesh);
+    Assets::destroy_mesh(mesh);
   }
   for (const auto &mesh : tree.unique_animated_meshes) {
-    Resources::destroy_animated_mesh(mesh);
+    Assets::destroy_animated_mesh(mesh);
   }
   for (const auto &texture : tree.unique_textures) {
-    Resources::destroy_texture(texture);
+    Assets::destroy_texture(texture);
   }
   tree = {};
 }
@@ -908,7 +908,7 @@ auto load_model(std::filesystem::path path)
   return model;
 }
 
-Animator::Animator(const Model &model) : _model(&model) {
+Animator::Animator(Model &model) : _model(&model) {
   const auto &clips = model.scene.animations;
   if (!clips.empty()) // identity joint matrices = bind pose
     _bones.assign(clips[0].animation.bone_infos().bone_count(),
